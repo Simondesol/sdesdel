@@ -262,6 +262,8 @@ export const coachSync = () => httpsCallable(fns, 'coachSync')().then(r => r.dat
 export const mpCheckout = (plan, period) => httpsCallable(fns, 'mpCheckout')({ plan, period }).then(r => r.data);
 // Estadísticas de Desdel (solo la cuenta de Simón). probe: solo pregunta si esta cuenta puede verlas
 export const adminStats = (probe = false) => httpsCallable(fns, 'adminStats')(probe ? { probe: true } : {}).then(r => r.data);
+// Foto del plato (Gemini en el servidor): { image: { mime, data } , names } → { food, plato, items, left }; { report } = reportar un error
+export const foodPhoto = data => httpsCallable(fns, 'foodPhoto', { timeout: 170000 })(data).then(r => r.data);
 export const putCoachEdit = (uid, id, data) => setDoc(doc(editsRef(uid), id), data);
 export const deleteCoachEdit = (uid, id) => deleteDoc(doc(editsRef(uid), id));
 export async function listCoachEdits(uid) {

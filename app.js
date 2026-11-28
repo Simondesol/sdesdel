@@ -1306,12 +1306,165 @@ function extrasSection() {
     <section class="card stack">
       ${list || '<p class="muted small" style="margin:0">Lo que comas fuera de tu dieta se suma al día.</p>'}
       <div class="ex-actions extra-modes">
+        <button class="btn ph-open" data-action="photo-open">${CAM_ICON}Foto del plato</button>
         <button class="btn ${extraMode === 'food' ? 'primary' : ''}" data-action="extra-mode" data-v="food">Buscar alimento</button>
         <button class="btn ${extraMode === 'manual' ? 'primary' : ''}" data-action="extra-mode" data-v="manual">Anotar a mano</button>
       </div>
       ${form}
     </section>`;
 }
+
+// ---------- Foto del plato (Gemini, en el servidor: Servidor/functions/foto.js) ----------
+// Sacas o eliges una foto; el servidor dice qué alimentos hay y cuántos gramos, eligiendo de tus alimentos y de la
+// base (así se usan los valores de Desdel; si no hay uno parecido, trae su estimación por 100 g). Lo revisas y se
+// suma a tus extras de hoy. Máximo 10 fotos por persona al día (lo cuenta el servidor).
+const CAM_ICON = '<svg class="cam-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h3l1.6-2.5h6.8L17 8.5h3a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.6"/></svg>';
+const $photo = document.createElement('div');
+$photo.hidden = true;
+document.body.appendChild($photo);
+let photoCtx = null, photoPushed = false;   // { url, state: 'busy' | 'done' | 'error', msg, rows, plato, left }
+// Alimentos que puede elegir Gemini: los tuyos y los de la base, por 100 g (los "por unidad" no sirven con gramos)
+function photoFoods() {
+  const mine = N().foods.filter(f => !isUnit(f)), myNames = new Set(mine.map(f => normText(f.name)));
+  return [...mine, ...BASE_FOODS.filter(f => !isUnit(f) && !myNames.has(normText(f.name)))];
+}
+// La foto achicada (lado mayor 1024 px, JPEG): sube rápido y alcanza para reconocer el plato
+function shrinkPhoto(file, max = 1024) {
+  return new Promise((ok, fail) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      ok(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('foto')); };
+    img.src = url;
+  });
+}
+// Abre la cámara o la galería (en el teléfono se elige)
+function pickPhoto() {
+  let inp = document.getElementById('photo-input');
+  if (!inp) {
+    inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', id: 'photo-input', hidden: true });
+    inp.addEventListener('change', () => { const file = inp.files && inp.files[0]; inp.value = ''; if (file) startPhoto(file); });
+    document.body.appendChild(inp);
+  }
+  inp.click();
+}
+const photoRowM = r => (r.foodId ? itemMacros({ foodId: r.foodId, g: r.g })
+  : { kcal: r.per.kcal * r.g / 100, p: r.per.p * r.g / 100, c: r.per.c * r.g / 100, f: r.per.f * r.g / 100 });
+async function startPhoto(file) {
+  if (!navigator.onLine) return notice('Necesitas internet para analizar la foto.');
+  let url;
+  try { url = await shrinkPhoto(file); } catch (e) { return notice('No se pudo abrir esa foto. Prueba con otra.'); }
+  const ctx = photoCtx = { url, state: 'busy' }, foods = photoFoods();
+  openPhoto();
+  try {
+    const res = await cloud.foodPhoto({ image: { mime: 'image/jpeg', data: url.split(',')[1] }, names: foods.map(f => f.name) });
+    if (photoCtx !== ctx) return;
+    const byName = new Map(foods.map(f => [normText(f.name), f]));
+    Object.assign(ctx, { left: res.left, plato: res.plato || '' });
+    if (!res.food) Object.assign(ctx, { state: 'error', msg: 'No encontré comida en la foto. Prueba con otra donde se vea bien el plato.' });
+    else {
+      ctx.state = 'done';
+      ctx.rows = res.items.map(it => {
+        const fd = it.base && byName.get(normText(it.base));
+        return fd ? { foodId: fd.id, name: fd.name, seen: it.nombre, g: it.g } : { name: it.nombre, g: it.g, per: { kcal: it.kcal, p: it.p, c: it.c, f: it.f } };
+      });
+    }
+  } catch (e) {
+    if (photoCtx !== ctx) return;
+    const code = String((e && e.code) || '').replace('functions/', ''), m = String((e && e.message) || '');
+    ctx.state = 'error';
+    ctx.stop = code === 'resource-exhausted' || m === 'cupo';   // no se puede sacar otra hoy
+    ctx.msg = code === 'resource-exhausted' ? 'Ya usaste todas tus fotos de hoy. Mañana puedes sacar más.'
+      : m === 'cupo' ? 'Se acabaron las fotos de hoy en Desdel (es gratis y tiene un límite diario). Prueba mañana o busca los alimentos.'
+      : !navigator.onLine ? 'Se cortó el internet. Revisa tu conexión e intenta de nuevo.'
+      : 'No se pudo analizar la foto. Intenta de nuevo en un rato.';
+  }
+  drawPhoto();
+}
+function photoHtml() {
+  const c = photoCtx;
+  const head = '<div class="guide-head"><h2>Foto del plato</h2><button class="icon small" data-photo="close" aria-label="Cerrar">✕</button></div>';
+  if (c.state === 'busy') return `${head}<div class="ph-wrap"><img class="ph-img" src="${c.url}" alt="Tu foto"><div class="ph-scan"></div></div>
+    <div class="ph-busy"><span class="ph-spin"></span>Mirando tu plato…</div>
+    <p class="muted small ph-center">Reconociendo los alimentos y calculando las porciones. Puede tardar hasta 30 segundos.</p>`;
+  if (c.state === 'error') return `${head}<img class="ph-img" src="${c.url}" alt="Tu foto"><p class="ph-msg">${esc(c.msg)}</p>
+    ${c.stop ? '<button class="btn block" data-photo="close">Cerrar</button>' : '<button class="btn primary block" data-photo="again">Sacar otra foto</button>'}
+    ${c.left != null ? `<p class="muted small ph-center">Te ${c.left === 1 ? 'queda' : 'quedan'} ${plural(c.left, 'foto')} hoy</p>` : ''}`;
+  const rows = c.rows, tot = sumM(rows.map(photoRowM));
+  return `${head}<div class="ph-mini"><img src="${c.url}" alt="Tu foto"><span class="small">${rows.length
+      ? `Encontré <b>${plural(rows.length, 'alimento')}</b>. Revisa los gramos: puedes cambiarlos o quitar lo que no va.`
+      : 'Quitaste todos los alimentos.'}</span></div>
+    <div class="ph-tot"><div class="ph-kcal"><span data-ph="kcal">${fmtKcal(tot.kcal)}</span><small>kcal</small></div>
+      <div class="ph-mac"><div><span>Proteínas</span><strong data-ph="p">${fmtG(tot.p)} g</strong></div><div><span>Carbohidratos</span><strong data-ph="c">${fmtG(tot.c)} g</strong></div><div><span>Grasas</span><strong data-ph="f">${fmtG(tot.f)} g</strong></div></div></div>
+    <div class="ph-list">${rows.map((r, i) => `<div class="ph-row"><span><b>${esc(r.name)}</b><small class="muted" data-ph-k="${i}">${fmtKcal(photoRowM(r).kcal)} kcal</small></span>
+      <input inputmode="decimal" data-photo-g="${i}" value="${toField(r.g)}" autocomplete="off" aria-label="Gramos de ${esc(r.name)}"><span class="unit-label">g</span>
+      <button class="icon small danger" data-photo="del" data-i="${i}" aria-label="Quitar ${esc(r.name)}">${TRASH_ICON}</button></div>`).join('')}</div>
+    <p class="ph-note">Es una estimación hecha con inteligencia artificial a partir de la foto. Lo que no se ve (aceite, mantequilla, azúcar) puede faltar.</p>
+    ${rows.length ? '<button class="btn primary block" data-photo="add">Agregar a mis extras de hoy</button>' : ''}
+    <div class="ph-foot"><button class="btn ghost" data-photo="again">Sacar otra foto</button><button class="link small" data-photo="report">Reportar un error</button></div>
+    ${c.left != null ? `<p class="muted small ph-center">Te ${c.left === 1 ? 'queda' : 'quedan'} ${plural(c.left, 'foto')} hoy</p>` : ''}`;
+}
+function drawPhoto() {
+  if (!photoCtx) return;
+  $photo.innerHTML = `<div class="modal-wrap scan-wrap"><div class="modal-back" data-photo="close"></div>
+    <section class="modal card scan-modal ph-modal" role="dialog" aria-modal="true" aria-label="Foto del plato">${photoHtml()}</section></div>`;
+}
+function openPhoto() {
+  $photo.hidden = false;
+  if (!photoPushed) { history.pushState({ photo: 1 }, ''); photoPushed = true; }   // "atrás" la cierra
+  drawPhoto();
+}
+function closePhoto() {
+  photoCtx = null;
+  $photo.hidden = true; $photo.innerHTML = '';
+  if (photoPushed) { photoPushed = false; history.back(); }
+}
+window.addEventListener('popstate', () => { if (photoPushed) { photoPushed = false; closePhoto(); } });
+// Mientras escribes los gramos se actualizan las calorías (sin redibujar, para no cerrar el teclado)
+function photoTotals() {
+  const rows = photoCtx.rows, tot = sumM(rows.map(photoRowM)), set = (k, t) => { const el = $photo.querySelector(`[data-ph="${k}"]`); if (el) el.textContent = t; };
+  set('kcal', fmtKcal(tot.kcal)); set('p', `${fmtG(tot.p)} g`); set('c', `${fmtG(tot.c)} g`); set('f', `${fmtG(tot.f)} g`);
+  rows.forEach((r, i) => { const el = $photo.querySelector(`[data-ph-k="${i}"]`); if (el) el.textContent = `${fmtKcal(photoRowM(r).kcal)} kcal`; });
+}
+function addPhotoRows() {
+  const rows = photoCtx.rows.filter(r => r.g > 0);
+  if (!rows.length) return notice('Escribe los gramos de al menos un alimento.');
+  const day = (N().log[todayKey()] ||= { dietId: null, done: [] });
+  day.extras ||= [];
+  for (const r of rows) {
+    if (r.foodId) day.extras.push({ id: uid(), foodId: r.foodId, g: round1(r.g) });
+    else { const m = photoRowM(r); day.extras.push({ id: uid(), name: `${r.name} · ${fmtNum(round1(r.g))} g`, kcal: Math.round(m.kcal), p: round1(m.p), c: round1(m.c), f: round1(m.f) }); }
+  }
+  closePhoto();
+  save();
+  render();
+  showNote(`Se ${rows.length === 1 ? 'agregó' : 'agregaron'} ${plural(rows.length, 'alimento')} a tus extras de hoy`);
+}
+$photo.addEventListener('click', e => {
+  const a = e.target.closest('[data-photo]');
+  if (!a || !photoCtx) return;
+  const k = a.dataset.photo;
+  if (k === 'close') closePhoto();
+  else if (k === 'again') pickPhoto();
+  else if (k === 'del') { photoCtx.rows.splice(Number(a.dataset.i), 1); drawPhoto(); }
+  else if (k === 'add') addPhotoRows();
+  else if (k === 'report') {
+    const c = photoCtx;
+    cloud.foodPhoto({ report: { plato: c.plato, rows: (c.rows || []).map(r => ({ name: r.name, seen: r.seen || '', g: r.g, desdel: !!r.foodId })) } }).catch(() => {});
+    a.outerHTML = '<span class="muted small">Gracias, lo vamos a revisar</span>';
+  }
+});
+$photo.addEventListener('input', e => {
+  const i = e.target.dataset.photoG;
+  if (i == null || !photoCtx || !photoCtx.rows) return;
+  const r = photoCtx.rows[Number(i)];
+  if (r) { r.g = Math.max(0, num(e.target.value) || 0); photoTotals(); }
+});
 
 // Lee el formulario de buscar alimento (dieta o extras): { foodId, g } o { foodId, n }, o null si falta algo
 // Elegir un alimento en el buscador de una comida o de los extras (al tocarlo en la lista, o al escanearlo)
@@ -10516,6 +10669,7 @@ Está en tu plan: ${uses.join(' · ')}. Esos días quedarán de descanso.` : '';
       go('#/dieta/' + diet.id);
       break;
     }
+    case 'photo-open': pickPhoto(); break;
     case 'extra-mode':
       extraMode = extraMode === el.dataset.v ? null : el.dataset.v;
       render();

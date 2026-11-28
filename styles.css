@@ -1522,3 +1522,33 @@ body.viewing .free-start { display: none; }
 /* Botones del ejercicio al entrenar (+ serie · Descanso · Historial): en una sola fila también a 360 px */
 [data-ex] .ex-actions { flex-wrap: nowrap; gap: 6px; }
 [data-ex] .ex-actions .btn { flex: 1 1 auto; min-width: 0; padding: 0 8px; white-space: nowrap; font-size: 15px; }
+
+/* Foto del plato (Extras de hoy) */
+.extra-modes .ph-open { flex: 1 1 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.cam-ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ph-modal { gap: 12px; }
+.ph-img { width: 100%; max-height: 46dvh; object-fit: cover; border-radius: 14px; display: block; }
+.ph-wrap { position: relative; }
+.ph-scan { position: absolute; inset: 0; border-radius: 14px; overflow: hidden; pointer-events: none; }
+.ph-scan::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: #5ccb3c; box-shadow: 0 0 14px 2px #5ccb3c; animation: ph-scan 2.2s ease-in-out infinite alternate; }
+@keyframes ph-scan { from { top: 4%; } to { top: 96%; } }
+.ph-busy { display: flex; align-items: center; gap: 10px; justify-content: center; font-weight: 700; }
+.ph-spin { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent); animation: ph-spin .9s linear infinite; }
+@keyframes ph-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ph-scan::after, .ph-spin { animation: none; } .ph-scan::after { top: 50%; } }
+.ph-center { margin: 0; text-align: center; }
+.ph-msg { margin: 0; font-weight: 600; text-align: center; }
+.ph-tot { display: grid; gap: 8px; text-align: center; padding: 12px; border-radius: 14px; background: var(--surface2); }
+.ph-kcal { font-size: 40px; font-weight: 900; letter-spacing: -1px; line-height: 1; }
+.ph-kcal small { font-size: 18px; color: var(--muted); font-weight: 800; margin-left: 4px; letter-spacing: 0; }
+.ph-mac { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ph-mac div { display: grid; gap: 1px; padding: 6px 4px; border-radius: 10px; border: 1px solid var(--border); }
+.ph-mac span { font-size: 12px; color: var(--muted); } .ph-mac strong { font-size: 16px; }
+.ph-list { display: grid; }
+.ph-row { display: grid; grid-template-columns: minmax(0, 1fr) 62px 14px 36px; align-items: center; gap: 6px; padding: 7px 0; border-top: 1px solid var(--border); }
+.ph-row b { display: block; font-size: 15px; line-height: 1.2; overflow-wrap: anywhere; } .ph-row small { font-size: 12px; }
+.ph-row input { height: 40px; text-align: center; padding: 0 4px; min-width: 0; }
+.ph-note { font-size: 13px; margin: 0; padding: 8px 10px; border-radius: 10px; background: rgba(245,179,53,.12); color: #f5c25a; }
+.ph-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ph-mini { display: flex; align-items: center; gap: 10px; }
+.ph-mini img { width: 64px; height: 48px; flex: none; object-fit: cover; border-radius: 8px; }
