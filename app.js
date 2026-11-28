@@ -8623,6 +8623,8 @@ Dejarás de usar "${(act && act.name) || 'tu split actual'}" (no se borra, sigue
 // Cada ejercicio de la rutina puede tener su guía (ex.guide = id, o 'none' si elegiste "sin guía").
 // Si no elegiste ninguna, se busca por el nombre (o sus alias: "Banca" → Press banca).
 const GUIDE_BY_ID = new Map(GUIDES.map(g => [g.id, g]));
+const GUIDES_MERGED = { 'aperturas-maquina': 'pec-deck' };   // guía eliminada → la que la reemplaza
+for (const [a, b] of Object.entries(GUIDES_MERGED)) GUIDE_BY_ID.set(a, GUIDE_BY_ID.get(b));
 // Ejercicios de un músculo en orden alfabético (las variantes quedan junto a su ejercicio base)
 const guidesOf = z => GUIDES.filter(g => g.zone === z).sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
 const guideKey = s => normText(String(s || '')).replace(/[^a-z0-9ñ]+/g, ' ').trim();
