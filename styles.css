@@ -1554,4 +1554,5 @@ body.viewing .free-start { display: none; }
 .ph-mini img { width: 64px; height: 48px; flex: none; object-fit: cover; border-radius: 8px; }
 .ph-cam { border-radius: 14px; overflow: hidden; background: #000; aspect-ratio: 3 / 4; max-height: 56dvh; display: grid; }
 .ph-cam video { width: 100%; height: 100%; object-fit: cover; }
-.ph-shoot { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.btn.block.ph-shoot { display: flex; align-items: center; justify-content: center; gap: 8px; }   /* le gana a .btn.block */
+.ph-shoot .cam-ic, .ph-open .cam-ic { flex: none; display: block; }
