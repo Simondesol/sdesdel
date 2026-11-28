@@ -997,4 +997,8 @@ export const GUIDES = [
     musc: 'Espalda media, dorsal y bíceps',
     cues: ['Sentado en la polea baja con una manilla en cada mano (o el accesorio de agarre doble), palmas mirándose', 'Pecho arriba, espalda recta y rodillas levemente flexionadas', 'Tira las manillas hacia los costados del abdomen llevando los codos atrás, cerca del cuerpo', 'Junta las escápulas un segundo y vuelve lento hasta estirar los brazos'],
     errs: ['Mecerse adelante y atrás con el torso', 'Encoger los hombros', 'Cortar el recorrido al volver'] },
+  { id: 'dragon-flag-declinado', zone: 'core', name: 'Dragon flag en banco declinado', alias: ['dragon flag', 'dragon flags', 'dragon flag declinado', 'bandera del dragon', 'decline dragon flag', 'dragon flag en banco'], video: 'videos/dragon-flag-declinado.mp4', sq: true,
+    musc: 'Abdomen completo y core (avanzado)',
+    cues: ['Acostado en el banco, toma firme el respaldo por detrás de la cabeza', 'Sube las piernas hasta que el cuerpo quede casi vertical, apoyado solo en la parte alta de la espalda', 'Baja lento con el cuerpo recto como una tabla, de los hombros a los pies', 'Para antes de tocar el banco y vuelve a subir; si cuesta, hazlo con las rodillas dobladas'],
+    errs: ['Doblar la cadera al bajar (el trasero cae primero)', 'Arquear la espalda baja', 'Dejarse caer rápido'] },
 ];
