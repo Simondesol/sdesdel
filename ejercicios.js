@@ -699,7 +699,7 @@ export const GUIDES = [
     musc: 'Aductores (parte interna del muslo)',
     cues: ['Espalda apoyada', 'Empieza con un estiramiento cómodo, sin forzar', 'Junta las piernas apretando', 'Vuelve lento'],
     errs: ['Abrir más de lo cómodo al inicio', 'Rebotar'] },
-  { id: 'pantorrillas-pie', zone: 'pantorrilla', name: 'Elevación de talones en máquina', alias: ['pantorrillas', 'gemelos', 'elevacion de talones', 'calf raise', 'elevacion de talones de pie', 'pantorrilla de pie', 'gemelos de pie', 'pantorrillas en maquina', 'gemelos en maquina', 'calf machine'], video: 'videos/pantorrillas-pie.mp4',
+  { id: 'pantorrillas-pie', zone: 'pantorrilla', name: 'Elevación de talones en máquina', alias: ['pantorrillas', 'gemelos', 'elevacion de talones', 'calf raise', 'elevacion de talones de pie', 'pantorrilla de pie', 'gemelos de pie', 'pantorrillas en maquina', 'gemelos en maquina', 'calf machine'], video: 'videos/pantorrillas-maquina.mp4', sq: true,
     musc: 'Gemelos (pantorrilla)',
     cues: ['Hombros bajo los cojines y punta de los pies en el borde de la plataforma', 'Baja lo más que puedas y haz una pausa abajo, estirado', 'Sube lo más alto posible', 'Rodillas rectas, sin empujarlas hacia atrás'],
     errs: ['Rebotar abajo', 'Recorrido corto y rápido'] },
