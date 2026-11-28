@@ -1359,6 +1359,39 @@ async function startPhoto(file) {
   if (!navigator.onLine) return notice('Necesitas internet para analizar la foto.');
   let url;
   try { url = await shrinkPhoto(file); } catch (e) { return notice('No se pudo abrir esa foto. Prueba con otra.'); }
+  analyzePhoto(url);
+}
+// Cámara dentro de Desdel (como el escáner de código de barras): en algunos Android el selector de archivos
+// solo ofrece la galería. Abajo queda "Elegir de la galería"
+function stopPhotoCam(ctx) {
+  if (ctx && ctx.stream) { ctx.stream.getTracks().forEach(t => t.stop()); ctx.stream = null; }
+}
+async function openPhotoCam() {
+  stopPhotoCam(photoCtx);
+  const ctx = photoCtx = { state: 'cam', camMsg: 'Abriendo la cámara…' };
+  openPhoto();
+  const noCam = t => { if (photoCtx === ctx) { ctx.camMsg = t; ctx.noCam = true; drawPhoto(); } };
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return noCam('Aquí no se puede usar la cámara. Elige una foto de la galería.');
+  try {
+    ctx.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
+  } catch (e) { return noCam('No se pudo abrir la cámara (revisa el permiso). Puedes elegir una foto de la galería.'); }
+  if (photoCtx !== ctx) return stopPhotoCam(ctx);
+  ctx.camMsg = 'Que se vea el plato completo, desde arriba o un poco inclinado.';
+  drawPhoto();
+}
+function shootPhoto() {
+  const ctx = photoCtx, video = $photo.querySelector('video');
+  if (!ctx || !video || !video.videoWidth) return;
+  const k = Math.min(1, 1024 / Math.max(video.videoWidth, video.videoHeight)), c = document.createElement('canvas');
+  c.width = Math.round(video.videoWidth * k); c.height = Math.round(video.videoHeight * k);
+  c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+  if (navigator.vibrate) navigator.vibrate(40);
+  stopPhotoCam(ctx);
+  if (!navigator.onLine) { closePhoto(); return notice('Necesitas internet para analizar la foto.'); }
+  analyzePhoto(c.toDataURL('image/jpeg', 0.82));
+}
+async function analyzePhoto(url) {
+  stopPhotoCam(photoCtx);
   const ctx = photoCtx = { url, state: 'busy' }, foods = photoFoods();
   openPhoto();
   try {
@@ -1389,6 +1422,10 @@ async function startPhoto(file) {
 function photoHtml() {
   const c = photoCtx;
   const head = '<div class="guide-head"><h2>Foto del plato</h2><button class="icon small" data-photo="close" aria-label="Cerrar">✕</button></div>';
+  if (c.state === 'cam') return `${head}${c.noCam ? '' : '<div class="ph-cam"><video playsinline muted autoplay></video></div>'}
+    <p class="muted small ph-center">${esc(c.camMsg)}</p>
+    ${c.noCam ? '' : `<button class="btn primary block ph-shoot" data-photo="shoot"${c.stream ? '' : ' disabled'}>${CAM_ICON}Sacar foto</button>`}
+    <button class="btn ${c.noCam ? 'primary' : 'ghost'} block" data-photo="gallery">Elegir de la galería</button>`;
   if (c.state === 'busy') return `${head}<div class="ph-wrap"><img class="ph-img" src="${c.url}" alt="Tu foto"><div class="ph-scan"></div></div>
     <div class="ph-busy"><span class="ph-spin"></span>Mirando tu plato…</div>
     <p class="muted small ph-center">Reconociendo los alimentos y calculando las porciones. Puede tardar hasta 30 segundos.</p>`;
@@ -1413,6 +1450,8 @@ function drawPhoto() {
   if (!photoCtx) return;
   $photo.innerHTML = `<div class="modal-wrap scan-wrap"><div class="modal-back" data-photo="close"></div>
     <section class="modal card scan-modal ph-modal" role="dialog" aria-modal="true" aria-label="Foto del plato">${photoHtml()}</section></div>`;
+  const video = $photo.querySelector('video');
+  if (video && photoCtx.stream) { video.srcObject = photoCtx.stream; video.play().catch(() => {}); }
 }
 function openPhoto() {
   $photo.hidden = false;
@@ -1420,6 +1459,7 @@ function openPhoto() {
   drawPhoto();
 }
 function closePhoto() {
+  stopPhotoCam(photoCtx);
   photoCtx = null;
   $photo.hidden = true; $photo.innerHTML = '';
   if (photoPushed) { photoPushed = false; history.back(); }
@@ -1450,7 +1490,9 @@ $photo.addEventListener('click', e => {
   if (!a || !photoCtx) return;
   const k = a.dataset.photo;
   if (k === 'close') closePhoto();
-  else if (k === 'again') pickPhoto();
+  else if (k === 'again') openPhotoCam();
+  else if (k === 'shoot') shootPhoto();
+  else if (k === 'gallery') pickPhoto();
   else if (k === 'del') { photoCtx.rows.splice(Number(a.dataset.i), 1); drawPhoto(); }
   else if (k === 'add') addPhotoRows();
   else if (k === 'report') {
@@ -10669,7 +10711,7 @@ Está en tu plan: ${uses.join(' · ')}. Esos días quedarán de descanso.` : '';
       go('#/dieta/' + diet.id);
       break;
     }
-    case 'photo-open': pickPhoto(); break;
+    case 'photo-open': openPhotoCam(); break;
     case 'extra-mode':
       extraMode = extraMode === el.dataset.v ? null : el.dataset.v;
       render();
