@@ -2340,10 +2340,10 @@ function viewRoutine() {
     ${multiGym() && !viewing ? `<div class="field"><span>¿En qué gimnasio la haces?</span>
       <div class="gym-chips">${[['', 'En todos'], ...gymsList().map(g => [g.id, g.name])].map(([id, n]) => { const on = (r.gym || '') === id;
         return `<button class="chip toggle ${on ? 'on' : ''}" data-action="routine-gym" data-id="${id}" aria-pressed="${on}">${esc(n)}</button>`; }).join('')}</div></div>` : ''}
-    <section class="card stack edit-hint" style="margin-top:14px">
+    ${r.exercises.length || viewing ? `<section class="card stack edit-hint" style="margin-top:14px">
       <span class="muted small">Aquí armas la rutina: ejercicios, series y repeticiones. Los pesos de cada serie se anotan al entrenar.</span>
       <button class="btn primary block" data-action="start" data-id="${r.id}" ${r.exercises.length ? '' : 'disabled'}>Empezar rutina</button>
-    </section>
+    </section>` : aiCard('rutina')}
     <h2>Ejercicios</h2>
     <ul class="list ex-edit">${items || '<p class="empty">Agrega los ejercicios de esta rutina.</p>'}</ul>
     <button type="button" class="add-ex-field" data-action="explore-list">+ Agregar ejercicio</button>
@@ -3569,10 +3569,59 @@ function trimVideos() {   // máximo 20: al subir el 21.º se borra el más anti
 }
 function openVideo(v) {
   videoView = { ...v };
+  if (v.mine && !v.review) { const f = videoSet(v.path); if (f && f.st.video.review) videoView.review = f.st.video.review; }
   paintVideo();
   if (v.at && Date.now() - v.at > VIDEO_DAYS * 864e5) return;
   cloud.videoUrl(v.path).then(url => { if (videoView && videoView.path === v.path) { videoView.url = url; paintVideo(); } },
     () => { if (videoView && videoView.path === v.path) { videoView.error = 'No se pudo abrir el video. Puede que ya se haya borrado (se guardan 30 días) o que no haya internet.'; paintVideo(); } });
+}
+// ---------- Revisar mi técnica (Gemini, en el servidor: Servidor/functions/tecnica.js) ----------
+// En el video de una serie tuya: la IA lo mira con la técnica y los errores comunes de la guía de ese ejercicio.
+// La revisión queda guardada en la serie (st.video.review) y, si tienes coach, le llega por el chat. Máximo 3 al día.
+function videoSet(path) {   // tu serie con ese video: { st, ex }
+  const scan = exs => { for (const ex of exs || []) for (const st of ex.sets || []) if (st.video && st.video.path === path) return { st, ex }; return null; };
+  return (db.draft && scan(db.draft.exercises)) || db.workouts.reduce((f, w) => f || scan(w.exercises), null);
+}
+const tqText = (r, title) => `Revisión de técnica con IA · ${title || r.name || ''}: ${r.resumen}${r.corregir.length ? ` A corregir: ${r.corregir.map(c => c.que).join('; ')}.` : ''}`.slice(0, 1000);
+async function runTechnique(path, title) {
+  if (!navigator.onLine) return notice('Necesitas internet para revisar la técnica.');
+  const f = videoSet(path), ex = f && f.ex, g = ex && guideFor(ex.name, ex.guide);
+  const name = (ex && ex.name) || String(title || '').split(' · ')[0] || 'Ejercicio';
+  const guide = g ? { name: g.name, musc: g.musc, cues: g.cues, errs: g.errs } : { name };
+  const here = () => videoView && videoView.path === path;
+  if (here()) { videoView.tq = { state: 'busy' }; paintVideo(); }
+  try {
+    const res = await cloud.aiTechnique({ path, guide });
+    const review = { ...res.review, name };
+    const chatId = myCoach && [user.uid, myCoach.coachUid].sort().join('_');
+    if (chatId && chats.some(c => c.id === chatId)) { sendMsg(chatId, { type: 'text', text: tqText(review, title) }, tqText(review, title)); review.coach = true; }
+    const f2 = videoSet(path);
+    if (f2) { f2.st.video.review = review; save(); }
+    if (here()) Object.assign(videoView, { review, left: res.left, tq: null, showReview: true }), paintVideo();
+    else showNote('Tu revisión de técnica está lista: ábrela desde el video de la serie.');
+  } catch (e) {
+    if (here()) { videoView.tq = { state: 'error', ...aiErr(e) }; paintVideo(); }
+  }
+}
+function tqHtml(v) {
+  const head = `<div class="guide-head"><h2>${v.tq ? 'Revisar mi técnica' : 'Revisión de técnica'}</h2><button class="icon small" data-vact="close" aria-label="Cerrar">✕</button></div>`;
+  if (v.tq && v.tq.state === 'busy') return `${head}<div class="ph-busy" style="padding-top:12px"><span class="ph-spin"></span>Mirando tus repeticiones…</div>
+    <p class="muted small ph-center">Tarda entre 15 segundos y un minuto. Si cierras esto, la revisión igual queda guardada en la serie.</p>`;
+  if (v.tq) return `${head}<p class="ph-msg">${esc(v.tq.msg)}</p>
+    ${v.tq.stop ? '' : '<button class="btn primary block" data-vact="tq">Intentar de nuevo</button>'}<button class="btn ghost block" data-vact="back">Volver al video</button>`;
+  const r = v.review, url = v.url && !v.error ? v.url : '';
+  const fix = c => `<div class="tq-fix">${url && c.s != null ? `<video class="tq-frame" src="${esc(url)}#t=${c.s}" muted playsinline preload="metadata"></video>` : ''}
+    <div><b>${esc(c.que)}</b><p>${esc(c.como)}</p>${url && c.s != null ? `<button class="chip" data-vact="seek" data-s="${c.s}">${PLAY_ICON}Ver en el segundo ${fmtNum(c.s)}</button>` : ''}</div></div>`;
+  return `${head}<div class="tq-top"><b>${esc(r.name || v.title || '')}</b><span class="muted small">${r.reps != null ? `${plural(r.reps, 'repetición', 'repeticiones')} · ` : ''}${esc(String(v.title || '').split(' · ')[1] || '')}</span></div>
+    ${r.ok ? '' : `<p class="ph-msg">No parece ser ${esc(r.name || 'este ejercicio')}.</p>`}
+    ${r.resumen ? `<p class="tq-sum">${esc(r.resumen)}</p>` : ''}
+    ${r.bien.length ? `<h3 class="tq-h">Lo que haces bien</h3><ul class="tq-ok">${r.bien.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}
+    ${r.corregir.length ? `<h3 class="tq-h">A corregir</h3>${r.corregir.map(fix).join('')}` : ''}
+    ${r.noSeVe ? `<p class="tq-nosee"><b>No se alcanza a ver:</b> ${esc(r.noSeVe)}</p>` : ''}
+    <p class="ph-note">Revisión hecha con inteligencia artificial: ve bien los errores grandes, pero no reemplaza a un coach. Graba de lado y que se vea todo el cuerpo.</p>
+    ${r.coach ? '<p class="tq-coach">Le llegó a tu coach por el chat</p>' : ''}
+    <button class="btn block" data-vact="back" style="margin-top:0">Volver al video</button>
+    <div class="ph-foot"><span class="muted small">${v.left != null ? `Te ${v.left === 1 ? 'queda' : 'quedan'} ${plural(v.left, 'revisión', 'revisiones')} hoy` : ''}</span>${v.mine ? '<button class="link small" data-vact="tq-report">Reportar un error</button>' : ''}</div>`;
 }
 // El video va en su propia capa, fuera de la pantalla: así no se corta cuando la app se redibuja
 const $videoLayer = document.createElement('div');
@@ -3581,6 +3630,11 @@ document.body.appendChild($videoLayer);
 function paintVideo() {
   const v = videoView;
   if (!v) { $videoLayer.innerHTML = ''; return; }
+  if (v.tq || (v.showReview && v.review)) {
+    $videoLayer.innerHTML = `<div class="modal-wrap video-modal"><div class="modal-back" data-vact="close"></div>
+      <section class="modal card tq-modal" role="dialog" aria-modal="true" aria-label="Revisión de técnica">${tqHtml(v)}</section></div>`;
+    return;
+  }
   const expired = v.at && Date.now() - v.at > VIDEO_DAYS * 864e5;
   $videoLayer.innerHTML = `<div class="modal-wrap video-modal">
     <div class="modal-back" data-vact="close"></div>
@@ -3589,18 +3643,36 @@ function paintVideo() {
       ${expired ? '<p class="muted" style="margin:0">Este video ya se borró: los videos se guardan 30 días.</p>'
         : v.error ? `<p class="muted" style="margin:0">${esc(v.error)}</p>`
         : v.url ? `<video class="video-player" src="${esc(v.url)}" controls playsinline autoplay></video>` : '<p class="muted" style="margin:0">Cargando video…</p>'}
+      ${v.review ? '<button class="btn block tq-btn" data-vact="review" style="margin-top:0">Ver revisión de técnica</button>'
+        : v.mine && !viewing && !expired && !v.error ? '<button class="btn primary block tq-btn" data-vact="tq" style="margin-top:0">Revisar mi técnica</button>' : ''}
       ${v.mine && !viewing && !expired ? `<div class="video-actions">
         <button class="btn" data-vact="share">Mandar a un gymbro</button>
         <button class="btn danger-text" data-vact="del">Eliminar video</button></div>` : ''}
       ${!expired && v.at ? `<p class="muted small" style="margin:0">Se borra solo el ${fmtDate(new Date(v.at + VIDEO_DAYS * 864e5).toISOString())} (se guardan 30 días).</p>` : ''}
     </section>
   </div>`;
+  // "Ver en el segundo N" de la revisión: el video parte justo ahí
+  const vid = $videoLayer.querySelector('video.video-player');
+  if (vid && v.seek != null) {
+    const s = v.seek, go = () => { vid.currentTime = s; vid.play().catch(() => {}); };
+    v.seek = null;
+    if (vid.readyState >= 1) go(); else vid.addEventListener('loadedmetadata', go, { once: true });
+  }
 }
 $videoLayer.addEventListener('click', async e => {
   const b = e.target.closest('[data-vact]'), v = videoView;
   if (!b || !v) return;
   const act = b.dataset.vact;
   if (act === 'close') { videoView = null; paintVideo(); return; }
+  if (act === 'tq') { runTechnique(v.path, v.title); return; }
+  if (act === 'review') { v.showReview = true; paintVideo(); return; }
+  if (act === 'back') { v.showReview = false; v.tq = null; paintVideo(); return; }
+  if (act === 'seek') { v.showReview = false; v.seek = Number(b.dataset.s) || 0; paintVideo(); return; }
+  if (act === 'tq-report') {
+    cloud.aiTechnique({ report: { path: v.path, review: v.review } }).catch(() => {});
+    b.outerHTML = '<span class="muted small">Gracias, lo vamos a revisar</span>';
+    return;
+  }
   if (act === 'share') { videoView = null; paintVideo(); openShare('video', v.path, v.title); return; }
   if (act === 'del') {
     if (!await ask('¿Eliminar este video? Se borra también para tu coach y tus gymbros.', 'Eliminar')) return;
@@ -8545,6 +8617,7 @@ function viewMyProgram(id) {
     ${p.from ? `<p class="muted small" style="margin:0 0 8px">Te lo envió ${esc(p.from)}</p>` : ''}
     <label class="field"><span>Nombre del split</span>
       <input data-bind="myprog-name" value="${esc(p.name)}" placeholder="ej. Split Juan" autocomplete="off"></label>
+    ${!viewing && !myProgDays(p.days) ? aiCard('split') : ''}
     <section class="card stack">
       <div class="pace-sentence">
         <span>Se repite cada</span>
@@ -8777,6 +8850,147 @@ function routineFromProgram(rt) {
     }),
   };
 }
+
+// ---------- Armar con IA (Gemini, en el servidor: Servidor/functions/plan.js) ----------
+// En una rutina o un split vacío aparece un recuadro: escribes qué quieres y la IA lo arma solo con ejercicios de Desdel
+// (series, repeticiones, RIR y descanso, como los splits listos). Lo revisas, pides cambios ("Rehacer") y se guarda con
+// routineFromProgram (si ya hiciste un ejercicio, sigue con su historial). Máximo 5 por persona al día (lo cuenta el servidor).
+const AI_IDEAS = {
+  rutina: ['Pierna con foco en glúteo, 1 hora en gimnasio', 'Torso en casa con mancuernas, 45 minutos', 'Espalda y bíceps, soy principiante'],
+  split: ['4 días, foco en glúteo, 1 hora por día', '3 días cuerpo completo en casa con mancuernas', 'Torso pierna 4 días, quiero más brazo'],
+};
+const aiDraft = { rutina: '', split: '' };   // lo que vas escribiendo (no se pierde al redibujar)
+let aiCtx = null, aiPushed = false;          // { kind, target, frase, state: 'busy' | 'done' | 'error', plan, msg, left }
+const $ai = document.createElement('div');
+$ai.hidden = true;
+document.body.appendChild($ai);
+const aiCard = kind => `<section class="card stack ai-card">
+    <strong>Armar con IA</strong>
+    <span class="muted small">${kind === 'split' ? 'Escribe cuántos días entrenas, cuánto tiempo tienes, dónde y qué quieres mejorar: te armo el split con sus rutinas.'
+      : 'Escribe qué quieres entrenar, cuánto tiempo tienes y dónde: te armo la rutina.'} Usa solo ejercicios de Desdel, con su video. O ${kind === 'split' ? 'elige tú los días abajo' : 'agrega tú los ejercicios abajo'}.</span>
+    <textarea data-bind="ai-frase" data-kind="${kind}" rows="3" maxlength="500" placeholder="${kind === 'split' ? 'Ej. 4 días, foco en glúteo, 1 hora por día, gimnasio normal' : 'Ej. pierna con foco en glúteo, 1 hora, gimnasio normal'}" aria-label="Qué quieres entrenar">${esc(aiDraft[kind])}</textarea>
+    <div class="ai-chips">${AI_IDEAS[kind].map(t => `<button type="button" class="chip" data-action="ai-idea" data-kind="${kind}" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+    <button class="btn primary block" data-action="ai-make" data-kind="${kind}" style="margin-top:0">${kind === 'split' ? 'Armar mi split' : 'Armar mi rutina'}</button>
+  </section>`;
+const aiList = () => GUIDES.map(g => `${g.id}|${g.name}|${GUIDE_ZONES[g.zone] || ''}`);
+const aiTpl = d => ({ name: d.nombre, ex: d.ejercicios.filter(e => GUIDE_BY_ID.has(e.id)).map(e => [e.id, e.series, e.reps, e.rir, e.descanso]) });
+const aiErr = e => {
+  const code = String((e && e.code) || '').replace('functions/', ''), m = String((e && e.message) || '');
+  return { stop: code === 'resource-exhausted' || m === 'cupo',
+    msg: code === 'resource-exhausted' ? 'Ya usaste todas las de hoy. Mañana puedes pedir más.'
+      : m === 'cupo' ? 'La IA de Desdel está muy ocupada o se acabó su cupo gratis de hoy. Prueba en un rato o mañana.'
+      : !navigator.onLine ? 'Se cortó el internet. Revisa tu conexión e intenta de nuevo.' : 'No se pudo. Intenta de nuevo en un rato.' };
+};
+async function aiMake(kind, target, cambio = '') {
+  if (!navigator.onLine) return notice('Necesitas internet para armarla con IA.');
+  const frase = aiDraft[kind].trim();
+  if (frase.length < 3) return notice(`Escribe qué quieres entrenar (ej. "${AI_IDEAS[kind][0].toLowerCase()}").`);
+  const prev = cambio && aiCtx && aiCtx.plan;
+  const ctx = aiCtx = { kind, target, frase, state: 'busy', redo: !!prev, plan: prev || null, left: aiCtx && aiCtx.left };
+  openAi();
+  try {
+    const res = await cloud.aiPlan({ kind, frase, lista: aiList(), ...(prev ? { cambio, previo: prev } : {}) });
+    if (aiCtx !== ctx) return;
+    Object.assign(ctx, { state: 'done', plan: res.plan, left: res.left });
+  } catch (e) {
+    if (aiCtx !== ctx) return;
+    Object.assign(ctx, { state: 'error' }, aiErr(e));
+  }
+  drawAi();
+}
+function aiHtml() {
+  const c = aiCtx, split = c.kind === 'split', what = split ? 'split' : 'rutina';
+  const head = `<div class="guide-head"><h2>${c.state === 'done' ? `Tu ${what}` : 'Armar con IA'}</h2><button class="icon small" data-ai="close" aria-label="Cerrar">✕</button></div>`;
+  if (c.state === 'busy') return `${head}<p class="ai-quote">${esc(c.frase)}</p>
+    <div class="ph-busy"><span class="ph-spin"></span>${c.redo ? 'Haciendo los cambios…' : `Armando tu ${what}…`}</div>
+    <p class="muted small ph-center">Tarda entre 10 segundos y un minuto.</p>`;
+  if (c.state === 'error') return `${head}<p class="ph-msg">${esc(c.msg)}</p>
+    ${c.plan ? `<button class="btn block" data-ai="back">Volver a la propuesta</button>` : c.stop ? '' : '<button class="btn primary block" data-ai="retry">Intentar de nuevo</button>'}
+    <button class="btn ghost block" data-ai="close">Cerrar</button>`;
+  const p = c.plan;
+  const day = d => `<section class="card ai-day"><h3>${esc(d.nombre)}<span>${plural(d.ejercicios.length, 'ejercicio')} · ${d.ejercicios.reduce((a, e) => a + e.series, 0)} series</span></h3>
+    ${d.ejercicios.map(e => { const g = GUIDE_BY_ID.get(e.id); return g ? `<div class="ai-ex">${g.video ? `<img src="${thumbOf(g)}" alt="" loading="lazy">` : '<span class="noimg"></span>'}<span><b>${esc(g.name)}</b>
+      <small class="muted">${e.series} × ${esc(e.reps)} · RIR ${esc(e.rir)} · descanso ${fmtRest(e.descanso)}</small></span></div>` : ''; }).join('')}</section>`;
+  const week = split && p.semana ? `<p class="ai-wline">${p.semana.map((k, i) => (k < 0 ? '' : `<span><b>${DAY_SHORT[i]}</b> ${esc(p.dias[k].nombre)}</span>`)).filter(Boolean).join(' · ')}</p>` : '';
+  return `${head}<p class="ai-name">${esc(p.nombre)}</p>${p.explicacion ? `<p class="muted small" style="margin:0">${esc(p.explicacion)}</p>` : ''}${week}
+    ${p.dias.map(day).join('')}
+    <p class="ph-note">Hecho con inteligencia artificial: revísalo. Después de guardarlo puedes cambiar cualquier ejercicio, serie o día.</p>
+    <form class="ai-change" data-ai-form="redo" novalidate><input name="cambio" maxlength="300" placeholder="¿Cambiar algo? Ej. sin sentadilla, más corta" autocomplete="off" aria-label="Qué cambiar"><button class="btn">Rehacer</button></form>
+    <button class="btn primary block" data-ai="save" style="margin-top:0">${split ? 'Guardar split' : 'Usar esta rutina'}</button>
+    <div class="ph-foot"><span class="muted small">${c.left != null ? `Te ${c.left === 1 ? 'queda' : 'quedan'} ${c.left} hoy` : ''}</span><button class="link small" data-ai="report">Reportar un error</button></div>`;
+}
+function drawAi() {
+  if (!aiCtx) return;
+  $ai.innerHTML = `<div class="modal-wrap scan-wrap"><div class="modal-back" data-ai="close"></div>
+    <section class="modal card scan-modal ai-modal" role="dialog" aria-modal="true" aria-label="Armar con IA">${aiHtml()}</section></div>`;
+}
+function openAi() {
+  $ai.hidden = false;
+  if (!aiPushed) { history.pushState({ ai: 1 }, ''); aiPushed = true; }   // "atrás" la cierra
+  drawAi();
+}
+function closeAi() {
+  aiCtx = null;
+  $ai.hidden = true; $ai.innerHTML = '';
+  if (aiPushed) { aiPushed = false; history.back(); }
+}
+window.addEventListener('popstate', () => { if (aiPushed) { aiPushed = false; closeAi(); } });
+function aiSave() {
+  const c = aiCtx, p = c && c.plan;
+  if (!p) return;
+  if (c.kind === 'rutina') {
+    const r = db.routines.find(x => x.id === c.target);
+    if (!r) { closeAi(); return notice('No encontré la rutina.'); }
+    const before = { name: r.name, exercises: r.exercises };
+    const tmp = routineFromProgram(aiTpl(p.dias[0]));
+    r.exercises = [...r.exercises, ...tmp.exercises];
+    if (/^Nueva rutina( \d+)?$/.test(r.name)) r.name = uniqueRoutineName(p.nombre);
+    aiDraft.rutina = '';
+    closeAi(); save(); render();
+    // Al guardar, la app puede volver a cargar los datos: se busca de nuevo por su id
+    showUndo(`Rutina "${r.name}" lista, con ${plural(tmp.exercises.length, 'ejercicio')}`, () => { const r2 = db.routines.find(x => x.id === r.id); if (r2) Object.assign(r2, before); save(); render(); });
+    return;
+  }
+  const prog = db.programs.find(x => x.id === c.target);
+  if (!prog) { closeAi(); return notice('No encontré el split.'); }
+  const before = { name: prog.name, weeks: prog.weeks, days: clone(prog.days), plan: db.plan ? clone(db.plan) : null };
+  const ids = p.dias.map(d => { const r = routineFromProgram(aiTpl(d)); db.routines.push(r); return r.id; });
+  prog.weeks = 1;
+  prog.days = [{ r: p.semana.map(k => (k >= 0 ? ids[k] : null)) }];
+  if (/^Split \d+$/.test(prog.name)) { let n = p.nombre; for (let k = 2; db.programs.some(x => x !== prog && sameName(x.name, n)); k++) n = `${p.nombre} ${k}`; prog.name = n; }
+  // Si no estás usando otro split, queda activo (así Inicio te dice qué toca hoy)
+  if (db.plan && db.plan.prog === prog.id) planFromProgram(prog);
+  else if (!(db.plan && db.plan.days.some(w => w.r.some(Boolean)))) activateProgram(prog);
+  aiDraft.split = '';
+  closeAi(); save(); render();
+  showUndo(`Split "${prog.name}" listo, con ${plural(ids.length, 'rutina')}`, () => {
+    db.routines = db.routines.filter(r => !ids.includes(r.id));
+    const p2 = db.programs.find(x => x.id === prog.id);   // al guardar, la app puede volver a cargar los datos
+    if (p2) Object.assign(p2, { name: before.name, weeks: before.weeks, days: before.days });
+    db.plan = before.plan;
+    save(); render();
+  });
+}
+$ai.addEventListener('click', e => {
+  const a = e.target.closest('[data-ai]');
+  if (!a || !aiCtx) return;
+  const k = a.dataset.ai, c = aiCtx;
+  if (k === 'close') closeAi();
+  else if (k === 'save') aiSave();
+  else if (k === 'retry') aiMake(c.kind, c.target);
+  else if (k === 'back') { c.state = 'done'; drawAi(); }
+  else if (k === 'report') {
+    cloud.aiPlan({ report: { frase: c.frase, plan: c.plan } }).catch(() => {});
+    a.outerHTML = '<span class="muted small">Gracias, lo vamos a revisar</span>';
+  }
+});
+$ai.addEventListener('submit', e => {
+  e.preventDefault();
+  if (!aiCtx || !e.target.matches('[data-ai-form="redo"]')) return;
+  const cambio = e.target.elements.cambio.value.trim();
+  if (!cambio) { notice('Escribe qué quieres cambiar (ej. "sin sentadilla" o "más corta").'); return; }
+  aiMake(aiCtx.kind, aiCtx.target, cambio);
+});
 
 // Añade el programa listo a Mis programas (con sus rutinas), sin cambiar tu plan: lo puedes usar o
 // tomarlo como base, cambiarlo y enviárselo a un atleta
@@ -10296,6 +10510,17 @@ Está en tu plan: ${uses.join(' · ')}. Esos días quedarán de descanso.` : '';
       progDays = +el.dataset.n;
       render();
       break;
+    case 'ai-idea': {
+      const k = el.dataset.kind, ta = $app.querySelector(`[data-bind="ai-frase"][data-kind="${k}"]`);
+      aiDraft[k] = el.dataset.t;
+      if (ta) ta.value = el.dataset.t;
+      break;
+    }
+    case 'ai-make': {
+      const k = el.dataset.kind;
+      aiMake(k, k === 'split' ? routeParts()[1] : (curRoutine() || {}).id);
+      break;
+    }
     case 'prog-add': {
       const p = progById(routeParts()[1]);
       if (p) addReadyProgram(p);
@@ -11198,6 +11423,7 @@ $app.addEventListener('input', e => {
     if (box) box.innerHTML = freeSuggHtml(freeQ);
     return;
   }
+  if (bind === 'ai-frase') { aiDraft[el.dataset.kind] = el.value; return; }
   if (bind === 'explore-q') {
     exploreQ = el.value;
     const list = $app.querySelector('.explore-list');

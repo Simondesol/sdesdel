@@ -1556,3 +1556,34 @@ body.viewing .free-start { display: none; }
 .ph-cam video { width: 100%; height: 100%; object-fit: cover; }
 .btn.block.ph-shoot { display: flex; align-items: center; justify-content: center; gap: 8px; }   /* le gana a .btn.block */
 .ph-shoot .cam-ic, .ph-open .cam-ic { flex: none; display: block; }
+
+/* Armar con IA (rutina o split vacío) */
+.ai-card textarea { width: 100%; min-height: 84px; resize: vertical; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); color: inherit; }
+.ai-card textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.ai-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-chips .chip { font-size: 13px; padding: 6px 10px; height: auto; min-height: 32px; white-space: normal; text-align: left; line-height: 1.25; }
+.ai-modal { gap: 12px; }
+.ai-quote { margin: 0; padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--surface2); border-radius: 0 10px 10px 0; font-size: 14px; }
+.ai-name { font-size: 22px; font-weight: 900; margin: 0; }
+.ai-wline { margin: 0; color: var(--accent); font-size: 14px; line-height: 1.5; } .ai-wline span { white-space: nowrap; }
+.ai-day { display: grid; gap: 0; padding: 12px; margin: 0; }
+.ai-day h3 { margin: 0 0 6px; font-size: 16px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; } .ai-day h3 span { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.ai-ex { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--border); }
+.ai-ex img, .ai-ex .noimg { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; background: var(--surface2); display: block; }
+.ai-ex b { display: block; font-size: 14px; line-height: 1.2; } .ai-ex small { font-size: 12px; }
+.ai-change { display: flex; gap: 6px; margin: 0; } .ai-change input { flex: 1; min-width: 0; }
+
+/* Revisar mi técnica (video de una serie) */
+.tq-modal { display: grid; gap: 12px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+.tq-top { display: grid; gap: 2px; } .tq-top b { font-size: 18px; }
+.tq-sum { margin: 0; font-size: 15px; line-height: 1.4; }
+.tq-h { margin: 4px 0 0; font-size: 15px; }
+.tq-ok { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.tq-ok li { display: grid; grid-template-columns: 18px 1fr; gap: 6px; font-size: 14px; } .tq-ok li::before { content: '✓'; color: var(--accent); font-weight: 800; }
+.tq-fix { display: grid; grid-template-columns: auto 1fr; gap: 10px; padding: 10px; border-radius: 12px; border: 1px solid #e0a526; background: rgba(245,179,53,.06); }
+.tq-frame { width: 84px; height: 112px; object-fit: cover; border-radius: 8px; background: #000; }
+.tq-fix b { display: block; font-size: 14px; line-height: 1.3; } .tq-fix p { margin: 4px 0 6px; font-size: 13px; line-height: 1.35; }
+.tq-fix .chip { font-size: 12px; height: auto; min-height: 30px; padding: 4px 10px; display: inline-flex; align-items: center; gap: 4px; }
+.tq-nosee { margin: 0; font-size: 13px; padding: 8px 10px; border-radius: 10px; background: var(--surface2); }
+.tq-coach { margin: 0; font-size: 13px; color: var(--accent); text-align: center; }
+.video-modal .tq-btn { margin-top: 0; }
