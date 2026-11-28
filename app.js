@@ -8637,15 +8637,24 @@ function guideByName(name) {
   return guideNames.get(guideKey(name)) || null;
 }
 const guideFor = (name, chosen) => (chosen === 'none' ? null : GUIDE_BY_ID.get(chosen) || guideByName(name));
-// Búsqueda por palabras (sin tildes): "press incl" encuentra Press inclinado
+// Palabras del músculo de cada guía (su grupo + otros nombres comunes del músculo)
+const ZONE_WORDS = { core: 'abdominales abdomen', pantorrilla: 'pantorrillas gemelos', gluteo: 'gluteos', femoral: 'isquiotibiales isquios',
+  cuadriceps: 'piernas', aductores: 'aductor', antebrazo: 'antebrazos', 'espalda-baja': 'lumbar lumbares', 'hombro-anterior': 'hombros deltoides',
+  'hombro-lateral': 'hombros deltoides', 'hombro-posterior': 'hombros deltoides', espalda: 'dorsal dorsales' };
+const zoneWords = z => guideKey(`${GUIDE_ZONES[z] || ''} ${ZONE_WORDS[z] || ''}`).split(' ').filter(Boolean);
+// Búsqueda por palabras (sin tildes): "press incl" encuentra Press inclinado. También por músculo: "ante" muestra
+// todos los de antebrazo (después de los que coinciden por el nombre)
 function searchGuides(q, limit = 6) {
   const words = guideKey(q).split(' ').filter(Boolean);
   if (!words.length) return [];
   const hits = [];
   for (const g of GUIDES) {
     const texts = [g.name, ...g.alias].map(guideKey);
-    const all = texts.join(' ').split(' ');
-    if (!words.every(w => all.some(t => t.startsWith(w)))) continue;
+    const all = texts.join(' ').split(' '), zw = zoneWords(g.zone);
+    const has = w => all.some(t => t.startsWith(w));
+    if (!words.every(w => has(w) || zw.some(t => t.startsWith(w)))) continue;
+    // Solo por el músculo: primero el músculo cuyo nombre empieza así ("ante" → Antebrazo antes que Hombro anterior)
+    if (!words.every(has)) { hits.push({ g, score: words.every(w => has(w) || zw[0].startsWith(w)) ? 4 : 5 }); continue; }
     // Primero los que coinciden por el nombre principal; después los que coinciden solo por un alias
     const phrase = words.join(' '), nameWords = texts[0].split(' ');
     // Si escribiste justo el nombre o un sinónimo, ese va primero ("curl barra z" → Curl con barra Z)
