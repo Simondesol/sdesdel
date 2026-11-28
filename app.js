@@ -8246,7 +8246,7 @@ function unifyExerciseIds() {
 // historial). Así al agregarlo de nuevo desde la lista se reconoce como el mismo
 const OLD_GUIDE_NAMES = { 'press declinado': 'press-declinado', 'escaladores': 'escaladores', 'curl bayesiano en polea': 'curl-bayesiano',
   'sentadilla bulgara': 'sentadilla-bulgara', 'zancada hacia atras': 'zancada-inversa', 'zancada estatica (split squat)': 'split-squat',
-  'zancadas': 'zancadas', 'jalon a una mano en polea': 'jalon-unilateral', 'press frances': 'press-frances', 'remo en polea baja': 'remo-polea', 'press de pecho en maquina hammer': 'press-pecho-hammer',
+  'zancadas': 'zancadas', 'jalon a una mano en polea': 'jalon-unilateral', 'press frances': 'press-frances', 'press de pecho en maquina hammer': 'press-pecho-hammer',
   'curl predicador a una mano': 'curl-predicador-unilateral', 'extension de triceps a una mano en polea': 'triceps-polea-unilateral', 'elevacion posterior a una mano en polea': 'posterior-polea-unilateral', 'remo en polea a una mano': 'remo-polea-unilateral', 'encogimiento lateral a una mano en polea': 'encogimiento-lateral-polea-unilateral', 'encogimiento a una mano inclinado hacia el lado': 'encogimiento-inclinado-lado', 'peso muerto a una pierna': 'peso-muerto-unilateral', 'hip thrust a una pierna': 'hip-thrust-una-pierna', 'pantorrilla a una pierna en escalon': 'pantorrilla-una-pierna', 'puente de gluteo a una pierna': 'puente-gluteo-una-pierna',
   'curl invertido': 'curl-invertido', 'extension de triceps sobre la cabeza con barra': 'triceps-sobre-cabeza-barra', 'peso muerto desde soportes': 'rack-pull', 'sissy squat': 'sissy-squat' };
 function renameOldGuideNames() {

@@ -149,7 +149,7 @@ export const GUIDES = [
     musc: 'Dorsal, espalda media y bíceps',
     cues: ['Apoya mano y rodilla en el banco, espalda recta', 'Tira la mancuerna hacia la cadera, no hacia el hombro', 'Codo cerca del cuerpo', 'Baja hasta estirar el brazo y sentir el dorsal'],
     errs: ['Girar el torso para subir más peso', 'Tirar con el bíceps en vez de la espalda'] },
-  { id: 'remo-polea', zone: 'espalda', name: 'Remo gironda', alias: ['remo en polea baja', 'remo sentado', 'remo en polea', 'seated row', 'seated cable row', 'remo polea baja', 'remo con triangulo'], video: 'videos/remo-polea.mp4',
+  { id: 'remo-polea', zone: 'espalda', name: 'Remo gironda', alias: ['remo sentado', 'remo en polea', 'seated row', 'seated cable row', 'remo con triangulo', 'remo gironda con triangulo'], video: 'videos/remo-polea.mp4',
     musc: 'Espalda media, dorsal y bíceps',
     cues: ['Rodillas levemente flexionadas y pecho arriba', 'Tira hacia el abdomen juntando las escápulas', 'Codos cerca del cuerpo', 'Al volver, deja que los brazos se estiren y la escápula se adelante un poco'],
     errs: ['Mecerse adelante y atrás con todo el torso', 'Encoger los hombros'] },
@@ -996,4 +996,9 @@ export const GUIDES = [
     musc: 'Tríceps (sobre todo la cabeza lateral)',
     cues: ['Poleas a la altura de los hombros, tomando el cable sin manilla', 'Cruza los brazos: la mano derecha toma el cable izquierdo y la izquierda el derecho', 'Desde los codos doblados frente al pecho, estira los brazos hacia abajo y afuera', 'Vuelve lento hasta cruzar las manos frente al pecho'],
     errs: ['Mover los hombros en vez de los codos', 'Inclinar el torso para ayudarte'] },
+  // ---------- 28 nov ----------
+  { id: 'remo-polea-agarres', zone: 'espalda', name: 'Remo en polea baja', alias: ['remo en polea baja con agarres separados', 'remo con dos agarres', 'remo con agarres separados', 'remo con manillas', 'remo polea baja agarre doble', 'seated cable row with two d handles', 'seated cable row single handles', 'double handle cable row'], video: 'videos/remo-polea-agarres.mp4', sq: true,
+    musc: 'Espalda media, dorsal y bíceps',
+    cues: ['Sentado en la polea baja con una manilla en cada mano (o el accesorio de agarre doble), palmas mirándose', 'Pecho arriba, espalda recta y rodillas levemente flexionadas', 'Tira las manillas hacia los costados del abdomen llevando los codos atrás, cerca del cuerpo', 'Junta las escápulas un segundo y vuelve lento hasta estirar los brazos'],
+    errs: ['Mecerse adelante y atrás con el torso', 'Encoger los hombros', 'Cortar el recorrido al volver'] },
 ];
