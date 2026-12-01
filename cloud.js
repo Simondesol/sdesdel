@@ -24,7 +24,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/12.8.0/firebase-auth.js';
 import {
   getFirestore, doc, collection, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, serverTimestamp,
-  query, where, orderBy, limitToLast, updateDoc, writeBatch, Timestamp,
+  query, where, orderBy, limitToLast, updateDoc, writeBatch, Timestamp, deleteField,
 } from 'https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.8.0/firebase-functions.js';
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getMetadata, updateMetadata } from 'https://www.gstatic.com/firebasejs/12.8.0/firebase-storage.js';
@@ -328,3 +328,25 @@ export async function shareVideo(path, uid) {
   const r = sref(st, path), m = await getMetadata(r), v = (m.customMetadata || {}).viewers || ',';
   if (!v.includes(`,${uid},`)) await updateMetadata(r, { customMetadata: { viewers: `${v}${uid},` } });
 }
+
+// ---------- Notificaciones (Firebase Cloud Messaging) ----------
+// push/{uid} → { tokens: { clave: { t, at, ua } }, prefs, remind, tz, done } (el servidor manda los avisos: Servidor/functions/avisos.js)
+// La librería se carga solo al usarla. Los avisos los muestra sw.js (evento push).
+let msgLib = null;
+const messagingLib = () => msgLib || (msgLib = import('https://www.gstatic.com/firebasejs/12.8.0/firebase-messaging.js'));
+export async function pushSupported() {
+  if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) return false;
+  try { return await (await messagingLib()).isSupported(); } catch (e) { return false; }
+}
+// Clave de este teléfono (pide permiso antes: Notification.requestPermission)
+export async function pushToken() {
+  const m = await messagingLib();
+  return m.getToken(m.getMessaging(app), { serviceWorkerRegistration: await navigator.serviceWorker.ready });
+}
+export async function pushForget() { const m = await messagingLib(); await m.deleteToken(m.getMessaging(app)); }
+const pushRef = uid => doc(fs, 'push', uid);
+export async function getPush(uid) { const s = await getDoc(pushRef(uid)); return s.exists() ? s.data() : null; }
+// fields: los campos que se reemplazan enteros (ej. remind); el resto se mezcla
+export const putPush = (uid, data, fields) => setDoc(pushRef(uid), data, fields ? { mergeFields: fields } : { merge: true });
+export const dropPushToken = (uid, key) => updateDoc(pushRef(uid), { [`tokens.${key}`]: deleteField() });
+export const pushTest = () => httpsCallable(fns, 'pushTest')().then(r => r.data);

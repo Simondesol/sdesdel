@@ -1,10 +1,12 @@
 // Guarda la app en el teléfono para que funcione sin internet.
 // Sirve la versión guardada al instante y la actualiza en segundo plano.
 // Al publicar cambios, subir el número de versión.
-const CACHE = 'sdesdel-v344';
+const CACHE = 'sdesdel-v345';
 // Videos de técnica: caja aparte que no se borra al publicar (la llena app.js). Si cambia un video, subir este número.
 const VIDEO_CACHE = 'desdel-videos-v5';
 const FIREBASE = 'https://www.gstatic.com/firebasejs/12.8.0/';
+// Marcas que la app deja para el service worker (ej. si se abrió como app de Android). No se borra al publicar.
+const FLAGS = 'desdel-flags';
 const ASSETS = [
   './',
   './index.html',
@@ -24,6 +26,7 @@ const ASSETS = [
   './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',
   './icons/logo-full.png',
+  './icons/badge-96.png',
   // Librerías de Firebase: se guardan para poder abrir la app sin internet
   `${FIREBASE}firebase-app.js`,
   `${FIREBASE}firebase-auth.js`,
@@ -40,7 +43,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== VIDEO_CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== VIDEO_CACHE && k !== FLAGS).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -89,3 +92,41 @@ async function videoPart(hit, req) {
     headers: { 'Content-Type': hit.headers.get('Content-Type') || 'video/mp4', 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': String(end - start + 1), 'Accept-Ranges': 'bytes' },
   });
 }
+
+// ---------- Notificaciones ----------
+// El servidor (Servidor/functions/avisos.js) manda solo textos: { title, body, url, tag }. Aquí se arma el aviso.
+self.addEventListener('push', e => {
+  let p = {};
+  try { p = e.data ? e.data.json() : {}; } catch (err) { return; }
+  const d = p.data || p.notification || p;
+  if (!d || !d.title) return;
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const ios = /iPhone|iPad|iPod|Macintosh/.test(self.navigator.userAgent);   // en iPhone hay que mostrar siempre el aviso
+    // Si estás mirando justo ese chat, no hace falta avisar
+    if (!ios && wins.some(w => w.focused && w.visibilityState === 'visible' && new URL(w.url).hash === d.url)) return;
+    await self.registration.showNotification(d.title, {
+      body: d.body || '', tag: d.tag || 'desdel', renotify: true, lang: 'es',
+      icon: 'icons/icon-192.png',   // el logo a color, dentro del aviso
+      badge: 'icons/badge-96.png',  // la silueta blanca de la barra de arriba (Android)
+      data: { url: d.url || '#/' },
+    });
+  })());
+});
+
+// Al tocar el aviso: abre Desdel (o la trae al frente) en esa pantalla
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const hash = (e.notification.data && e.notification.data.url) || '#/';
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (wins.length) {
+      const w = wins.find(x => x.focused) || wins[0];
+      w.postMessage({ type: 'go', hash });
+      try { await w.focus(); } catch (err) { /* algunos teléfonos no dejan */ }
+      return;
+    }
+    const android = await caches.open(FLAGS).then(c => c.match('android')).catch(() => null);
+    await self.clients.openWindow(`./${android ? '?app=android' : ''}${hash}`);
+  })());
+});

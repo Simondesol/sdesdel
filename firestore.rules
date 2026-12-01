@@ -109,6 +109,15 @@ service cloud.firestore {
       }
     }
 
+    // Notificaciones: la clave de cada teléfono, qué avisos quiere y el recordatorio. Solo el dueño
+    // (el servidor la lee para mandar los avisos; `sent` lo usa el servidor para no repetirlos).
+    match /push/{uid} {
+      allow get, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['tokens', 'prefs', 'remind', 'tz', 'done', 'sent'])
+        && (!('tokens' in request.resource.data) || request.resource.data.tokens.size() <= 10);
+    }
+
     // Plan de coach: solo el servidor lo escribe (pagos de Mercado Pago); el coach lee el suyo
     match /plans/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;

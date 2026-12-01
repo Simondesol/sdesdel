@@ -52,7 +52,7 @@ function save() {
   if (viewing) { scheduleCoachEdits(); return; }   // viendo a un atleta: sus rutinas cambiadas se le envían
   recordPlan();
   syncDraftRoutine();
-  persistLocal(); scheduleSync(); scheduleProfile(); scheduleCoachSummary();
+  persistLocal(); scheduleSync(); scheduleProfile(); scheduleCoachSummary(); scheduleRemind();
 }
 
 // Datos guardados en el teléfono antes de tener cuenta (se suben al iniciar sesión)
@@ -2875,12 +2875,14 @@ function viewAccount() {
   if (sub === 'descarga') return viewAcctDeload();
   if (sub === 'quiz') return viewAcctQuiz();
   if (sub === 'coach') return viewAcctCoach();
+  if (sub === 'avisos') return viewAcctPush();
   const admin = (probeAdmin(), localStorage.getItem(adminKey()) === '1');
   return `${header('Cuenta', { back: true })}
     <h2>Tu perfil</h2>
     <section class="card acct-group">
       ${acctRow('Mis datos', { href: '#/cuenta/datos', value: esc(user.username || '') })}
       ${acctRow('Cambiar contraseña', { href: '#/cuenta/clave' })}
+      ${acctRow('Notificaciones', { href: '#/cuenta/avisos', value: pushState() === 'on' ? 'Activadas' : 'Desactivadas', on: pushState() === 'on' })}
     </section>
 
     <h2>Entrenamiento</h2>
@@ -5187,6 +5189,158 @@ function socialCard() {
     </a>`;
 }
 
+// ---------- Notificaciones (avisos al teléfono) ----------
+// Servidor: Servidor/functions/avisos.js (qué dice cada aviso) e index.js (pushMessage, pushCoachEdit, pushComment, pushCheckin, pushRemind, pushTest).
+// Nube: push/{uid} { tokens: { clave: { t, at, ua } }, prefs, remind: { hour, days: { fecha: rutina } }, tz, done }.
+// La clave de ESTE teléfono queda en localStorage (desdel-push-<uid>). Los avisos los muestra sw.js.
+const PUSH_PREFS = [
+  ['chat', 'Mensajes del chat', 'De tus gymbros y tu coach'],
+  ['coach', 'Cambios y comentarios de tu coach', 'Cuando cambia tu rutina o tu dieta, o comenta un entrenamiento'],
+  ['videos', 'Videos de gymbros', 'Cuando alguien te manda un video de una serie'],
+];
+let pushDoc = null, pushLoaded = false, pushOk = null, pushBusy = false, remindTimer = null;
+const pushKey = () => `desdel-push-${user.uid}`;
+const pushAskKey = () => `desdel-push-ask-${user.uid}`;
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } };
+const tokenKey = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return `k${h.toString(36)}${t.length}`; };
+const tzName = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Santiago'; } catch (e) { return 'America/Santiago'; } };
+const deviceName = () => (/Android/.test(navigator.userAgent) ? 'Android' : /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'iPhone' : 'Computador');
+const iosPhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+function pushState() {
+  if (iosPhone() && !isInstalled) return 'ios';   // en iPhone solo funcionan con Desdel en la pantalla de inicio
+  if (pushOk === false || !('Notification' in window)) return 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  return lsGet(pushKey()) && Notification.permission === 'granted' ? 'on' : 'off';
+}
+const pushPref = k => (pushDoc && pushDoc.prefs && typeof pushDoc.prefs[k] === 'boolean' ? pushDoc.prefs[k] : k !== 'remind');
+async function loadPush() {
+  try { pushDoc = (await withTimeout(cloud.getPush(user.uid))) || {}; pushLoaded = true; } catch (e) { /* sin internet */ }
+}
+const markAndroid = () => { if (androidApp() && 'caches' in window) caches.open('desdel-flags').then(c => c.put('android', new Response('1'))).catch(() => {}); };
+// Guarda la clave de este teléfono en tu cuenta (si cambió, saca la anterior)
+async function savePushToken() {
+  const t = await withTimeout(cloud.pushToken()), key = tokenKey(t), old = lsGet(pushKey());
+  if (!(pushDoc && pushDoc.tokens && pushDoc.tokens[key])) {
+    await withTimeout(cloud.putPush(user.uid, { tokens: { [key]: { t, at: Date.now(), ua: deviceName() } }, tz: tzName() }));
+    if (old && old !== key) cloud.dropPushToken(user.uid, old).catch(() => {});
+  }
+  lsSet(pushKey(), key);
+}
+async function enablePush() {
+  if (pushBusy) return false;
+  pushBusy = true;
+  try {
+    const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    if (perm !== 'granted') return false;
+    await loadPush();
+    await savePushToken();
+    markAndroid();
+    await loadPush();
+    syncRemind();
+    return true;
+  } catch (e) {
+    console.error(e);
+    notice('No se pudieron activar los avisos. Revisa tu internet e intenta de nuevo.');
+    return false;
+  } finally { pushBusy = false; }
+}
+async function disablePush() {
+  const key = user && lsGet(pushKey());
+  if (!key) return;
+  lsSet(pushKey(), null);
+  await withTimeout(cloud.dropPushToken(user.uid, key)).catch(() => {});
+  cloud.pushForget().catch(() => {});
+}
+// Al abrir la app: revisa si este teléfono permite avisos y renueva su clave (el teléfono a veces la cambia)
+function startPush() {
+  pushDoc = null; pushLoaded = false;
+  markAndroid();
+  const uid = user.uid;
+  cloud.pushSupported().then(async ok => {
+    pushOk = ok;
+    if (!user || user.uid !== uid) return;
+    if (['social', 'cuenta'].includes(routeParts()[0])) refresh();
+    if (!ok || pushState() !== 'on' || !navigator.onLine) return;
+    await loadPush();
+    try { await savePushToken(); } catch (e) { /* sin internet: la próxima vez */ }
+    syncRemind();
+  });
+}
+// Recordatorio de entreno: el servidor necesita saber qué rutina te toca los próximos 14 días (según tu split)
+function remindDays() {
+  const out = {}, now = new Date();
+  for (let i = 0; i < 14; i++) {
+    const k = dayKeyOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, 12)), r = plannedRoutine(k);
+    if (r && r.exercises.length) out[k] = r.name;
+  }
+  return out;
+}
+function syncRemind() {
+  clearTimeout(remindTimer);
+  if (viewing || !user || pushState() !== 'on' || !pushLoaded || !pushPref('remind')) return;
+  const r = pushDoc.remind || {}, next = { hour: Number.isInteger(r.hour) ? r.hour : 18, days: remindDays() };
+  if (stable(next) === stable(r) && pushDoc.tz === tzName()) return;
+  pushDoc.remind = next; pushDoc.tz = tzName();
+  cloud.putPush(user.uid, { remind: next, tz: pushDoc.tz }, ['remind', 'tz']).catch(() => {});
+}
+const scheduleRemind = () => { clearTimeout(remindTimer); remindTimer = setTimeout(syncRemind, 3000); };
+function setPushPref(k, on) {
+  if (!pushDoc) pushDoc = {};
+  (pushDoc.prefs ||= {})[k] = on;
+  cloud.putPush(user.uid, { prefs: { [k]: on } }).catch(() => notice('No se pudo guardar. Revisa tu internet.'));
+  if (k === 'remind' && on) syncRemind();
+}
+function setPushHour(h) {
+  if (!pushDoc || !Number.isInteger(h)) return;
+  pushDoc.remind = { ...(pushDoc.remind || {}), hour: h, days: remindDays() };
+  cloud.putPush(user.uid, { remind: pushDoc.remind, tz: tzName() }, ['remind', 'tz']).catch(() => notice('No se pudo guardar. Revisa tu internet.'));
+}
+// Se pregunta una vez, en Social, cuando ya tienes con quién chatear
+function pushAskCard() {
+  if (viewing || pushOk !== true || pushState() !== 'off' || Notification.permission !== 'default' || lsGet(pushAskKey()) || !chats.length) return '';
+  return `<section class="card push-ask">
+      <strong>¿Te avisamos?</strong>
+      <p class="muted small">Te llega un aviso cuando ${myCoach ? 'tu coach te escriba o te cambie la rutina' : 'un gymbro te escriba'} o te manden un video, aunque Desdel esté cerrada.</p>
+      <div class="push-ask-btns"><button class="btn primary" data-action="push-ask-yes">Activar avisos</button><button class="btn" data-action="push-ask-no">Ahora no</button></div>
+    </section>`;
+}
+const pushRow = (k, label, sub, extra = '') => `<label class="toggle-row small-toggle">
+    <input type="checkbox" data-action="push-pref" data-k="${k}" ${pushPref(k) ? 'checked' : ''}>
+    <span class="grow">${label}<br><span class="muted small">${sub}</span>${extra}</span>
+  </label>`;
+function viewAcctPush() {
+  const st = pushState();
+  if (st === 'on' && !pushLoaded) loadPush().then(() => { if (routeParts()[1] === 'avisos') render(); });
+  let top;
+  if (st === 'ios') top = `<p style="margin:0">En iPhone los avisos solo llegan si Desdel está en tu pantalla de inicio.</p>
+      <ol class="muted small push-steps"><li>Abre Desdel en Safari.</li><li>Toca Compartir (el cuadrado con la flecha) y después "Agregar a inicio".</li><li>Abre Desdel desde ese ícono y vuelve aquí.</li></ol>`;
+  else if (pushOk === null) top = '<p class="muted" style="margin:0">Revisando tu teléfono…</p>';
+  else if (st === 'unsupported') top = '<p class="muted" style="margin:0">Este teléfono o navegador no permite avisos. En Android, abre Desdel con Chrome o instálala desde Google Play.</p>';
+  else if (st === 'denied') top = `<p style="margin:0">Los avisos de Desdel están bloqueados en este teléfono.</p>
+      <p class="muted small" style="margin:0">Para permitirlos: ${androidApp() ? 'Ajustes del teléfono → Apps → Desdel → Notificaciones.' : iosPhone() ? 'Ajustes del iPhone → Notificaciones → Desdel.' : 'en Chrome toca el ícono junto a la dirección de la página → Permisos → Notificaciones.'} Después vuelve aquí.</p>`;
+  else top = `<div class="quiz-set"><span class="muted">Te llegan aunque Desdel esté cerrada.</span>
+      <button class="chip toggle ${st === 'on' ? 'on' : ''}" data-action="push-toggle" aria-pressed="${st === 'on'}">${pushBusy ? 'Activando…' : st === 'on' ? 'Activados' : 'Desactivados'}</button></div>`;
+  let list = '';
+  if (st === 'on') {
+    const split = !!planOn(todayKey()), hour = pushDoc && pushDoc.remind && Number.isInteger(pushDoc.remind.hour) ? pushDoc.remind.hour : 18;
+    const hourSel = split && pushPref('remind') ? `<select class="push-hour" data-bind="push-hour" aria-label="Hora del recordatorio">
+        ${Array.from({ length: 19 }, (_, i) => i + 5).map(h => `<option value="${h}" ${h === hour ? 'selected' : ''}>${h}:00</option>`).join('')}</select>` : '';
+    list = `<h2>Qué avisos</h2>
+    <section class="card profile-fields">
+      ${PUSH_PREFS.map(([k, l, sub]) => pushRow(k, l, sub)).join('')}
+      ${coachOn() ? pushRow('checkins', 'Check-ins de tus atletas', 'Cuando un atleta manda su check-in') : ''}
+      ${split ? `<div class="push-remind">${pushRow('remind', 'Recordatorio de entreno', 'Los días que te toca entrenar según tu split, si todavía no entrenas')}${hourSel ? `<div class="push-hour-row"><span class="muted small">Hora</span>${hourSel}</div>` : ''}</div>`
+        : `<div class="toggle-row small-toggle push-off"><span class="grow">Recordatorio de entreno<br><span class="muted small">Necesitas un split activo (Rutinas → Split)</span></span></div>`}
+    </section>
+    <button class="btn block" data-action="push-test">Mandarme un aviso de prueba</button>
+    <p class="muted hint">Los avisos son de este teléfono. Si usas Desdel en otro, actívalos también ahí.</p>`;
+  }
+  return `${header('Notificaciones', { back: true })}
+    <section class="card stack">${top}</section>
+    ${list}`;
+}
+
 function viewSocial() {
   const when = c => (c.last ? c.last.at : c.createdAt || 0);
   const list = chats.slice().sort((a, b) => when(b) - when(a)).map(c => {
@@ -5200,6 +5354,7 @@ function viewSocial() {
     </a>`;
   }).join('');
   return `${header('Mensajes', { home: true, sub: 'Chatea con tus gymbros' })}
+    ${pushAskCard()}
     <a class="btn primary block center" href="#/gymbro" style="margin:0 0 12px">+ Agregar gymbro</a>
     ${coachRows()}
     ${viewing ? '' : (last => `<a class="card chat-item ai-item" href="#/ia">${AI_AV}
@@ -8243,6 +8398,7 @@ function finishWorkout() {
   const durationSec = Math.max(0, Math.round((Date.now() - new Date(d.start).getTime()) / 1000));
   const w = { id, routineId: d.routineId, routineName: d.routineName, date: d.start, durationSec, exercises, ...(d.free ? { free: true } : {}), ...(d.deload ? { deload: true } : {}), ...(d.gym && d.gym !== GYM0 ? { gym: d.gym } : {}), ...(d.comeback ? { comeback: true } : {}) };
   db.workouts.push(w);
+  if (pushState() === 'on' && pushPref('remind')) cloud.putPush(user.uid, { done: todayKey() }).catch(() => {});
   const recs = progAdvance(d, w);
   if (d.comeback && db.body.comeback) {   // un entreno menos de la vuelta
     db.body.comeback.left -= 1;
@@ -9823,6 +9979,7 @@ async function handleUser(u) {
   stopListening = cloud.listen(u.uid, applyRemoteMain, applyRemoteWorkouts, synced.wAt || 0);
   startSocial(u.uid);
   startCoach(u.uid);
+  startPush();
   loadMyPhoto(u.uid);
   sync();
   render();
@@ -9837,6 +9994,7 @@ async function logout() {
     : `¿Cerrar sesión?${db.draft ? ' Se descarta el entrenamiento en curso.' : ''} Tus datos quedan guardados en tu cuenta.`;
   if (!await ask(msg)) return;
   keepScreenOn(false);
+  if (user) await disablePush();          // este teléfono deja de recibir los avisos de esta cuenta
   stopListening();
   stopSocial();
   if (user) localStorage.removeItem(userKey(user.uid));
@@ -11387,6 +11545,35 @@ Está en tu plan: ${uses.join(' · ')}. Esos días quedarán de descanso.` : '';
       save();   // el perfil se vuelve a publicar solo
       break;
     }
+    case 'push-toggle':
+      if (pushState() === 'on') { await disablePush(); render(); break; }
+      setTimeout(render, 0);   // muestra "Activando…"
+      if (await enablePush()) showNote('Avisos activados');
+      render();
+      break;
+    case 'push-ask-yes':
+      lsSet(pushAskKey(), '1');
+      if (await enablePush()) showNote('Avisos activados');
+      render();
+      break;
+    case 'push-ask-no':
+      lsSet(pushAskKey(), '1');
+      render();
+      showNote('Puedes activarlos en Cuenta → Notificaciones');
+      break;
+    case 'push-pref':
+      setPushPref(el.dataset.k, el.checked);
+      if (el.dataset.k === 'remind') render();
+      break;
+    case 'push-test':
+      await busy(el, 'Enviando…', async () => {
+        try {
+          const r = await withTimeout(cloud.pushTest());
+          if (r && r.sent) showNote('Listo: el aviso te llega en unos segundos');
+          else notice('No se encontró este teléfono. Desactiva los avisos y vuelve a activarlos.');
+        } catch (e) { notice('No se pudo enviar. Revisa tu internet.'); }
+      });
+      break;
     case 'share-profile':
       setShareProfile(el.checked);
       render();   // muestra u oculta las opciones de qué mostrar
@@ -11495,6 +11682,7 @@ $app.addEventListener('focusout', e => {
 // Foto de perfil elegida
 $app.addEventListener('change', async e => {
   const b = e.target.dataset.bind;
+  if (b === 'push-hour') { setPushHour(+e.target.value); return; }
   if (b === 'prog-cmp') { progCmp[+e.target.dataset.k] = e.target.value; render(); return; }
   if (b === 'goal-from') {
     const show = e.target.parentElement.querySelector('.date-show');
@@ -11930,6 +12118,11 @@ if ('serviceWorker' in navigator) {
     if (hadController && !reloaded) { reloaded = true; location.reload(); }
   });
   navigator.serviceWorker.register('sw.js');
+  // Tocaste un aviso con Desdel abierta: sw.js pide ir a esa pantalla
+  navigator.serviceWorker.addEventListener('message', e => {
+    const h = e.data && e.data.type === 'go' && e.data.hash;
+    if (typeof h === 'string' && h.startsWith('#/') && location.hash !== h) location.hash = h;
+  });
 }
 // Pide al navegador que no borre los datos automáticamente
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();

@@ -1606,3 +1606,12 @@ body.viewing .free-start { display: none; }
 .ai-err p { margin: 0; }
 .ai-chat-ideas { margin-top: 6px; }
 .ai-foot { margin: 6px 0 0; text-align: center; }
+
+/* Notificaciones (v345): pregunta en Social y Cuenta → Notificaciones */
+.push-ask { border: 1px solid var(--accent); margin: 0 0 12px; }
+.push-ask p { margin: 6px 0 12px; }
+.push-ask-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.push-ask-btns .btn { margin: 0; }
+.push-steps { margin: 8px 0 0; padding-left: 20px; line-height: 1.6; }
+.push-hour-row { display: flex; align-items: center; gap: 10px; padding: 0 0 10px 30px; }
+.push-hour { width: auto; min-width: 96px; }
