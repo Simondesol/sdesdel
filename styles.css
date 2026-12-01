@@ -1596,3 +1596,13 @@ body.viewing .free-start { display: none; }
 .view-train .grow { display: grid; gap: 1px; min-width: 0; }
 .view-train strong { font-size: 15px; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view-train .btn { pointer-events: none; }
+
+/* Entrenador IA */
+.avatar.ai-av { background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 900; letter-spacing: .5px; }
+.ai-intro { margin: 0 0 6px; padding: 10px 12px; border-radius: 12px; background: var(--surface2); text-align: center; line-height: 1.4; }
+.ai-typing { opacity: .7; font-style: italic; }
+.ai-report { display: block; margin: -2px 0 6px 4px; }
+.ai-err { padding: 10px 12px; border-radius: 12px; border: 1px solid #e0a526; background: rgba(245,179,53,.08); display: grid; gap: 6px; justify-items: start; }
+.ai-err p { margin: 0; }
+.ai-chat-ideas { margin-top: 6px; }
+.ai-foot { margin: 6px 0 0; text-align: center; }

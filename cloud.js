@@ -267,6 +267,8 @@ export const foodPhoto = data => httpsCallable(fns, 'foodPhoto', { timeout: 1700
 // Armar con IA: { kind, frase, lista, cambio?, previo? } → { plan, left }; Revisar mi técnica: { path, guide } → { review, left }
 export const aiPlan = data => httpsCallable(fns, 'aiPlan', { timeout: 210000 })(data).then(r => r.data);
 export const aiTechnique = data => httpsCallable(fns, 'aiTechnique', { timeout: 310000 })(data).then(r => r.data);
+// Entrenador IA: { messages, context, hasCoach } → { text, left }
+export const aiCoach = data => httpsCallable(fns, 'aiCoach', { timeout: 130000 })(data).then(r => r.data);
 export const putCoachEdit = (uid, id, data) => setDoc(doc(editsRef(uid), id), data);
 export const deleteCoachEdit = (uid, id) => deleteDoc(doc(editsRef(uid), id));
 export async function listCoachEdits(uid) {

@@ -5202,6 +5202,8 @@ function viewSocial() {
   return `${header('Mensajes', { home: true, sub: 'Chatea con tus gymbros' })}
     <a class="btn primary block center" href="#/gymbro" style="margin:0 0 12px">+ Agregar gymbro</a>
     ${coachRows()}
+    ${viewing ? '' : (last => `<a class="card chat-item ai-item" href="#/ia">${AI_AV}
+      <div class="grow"><strong>Entrenador IA</strong><span class="muted small">${last ? esc(`${last.r === 'u' ? 'Tú: ' : ''}${last.t}`) : 'Pregúntale sobre tu entrenamiento y tu dieta'}</span></div></a>`)(aiChat()[aiChat().length - 1])}
     ${!chatsLoaded ? '<p class="empty">Cargando…</p>'
       : chatsError && !chats.length ? '<p class="empty">No se pudieron cargar tus chats. Revisa tu internet y vuelve a abrir la app.</p>'
       : list || '<p class="empty">Todavía no tienes gymbros. Toca "Agregar gymbro" y mándale tu link a un amigo.</p>'}`;
@@ -5316,6 +5318,114 @@ function closeMessages() {
   chatMsgs = { id: null, list: [], loaded: false, stop: () => {} };
 }
 
+// ---------- Entrenador IA (Gemini, en el servidor: Servidor/functions/coach.js) ----------
+// Un chat que responde con tus datos: la app arma un resumen (split, rutinas, entrenos de las últimas 6 semanas, peso y
+// dieta) y lo manda con la conversación. La conversación queda en este teléfono (no en tu cuenta: así tu coach no la ve).
+// Máximo 15 mensajes por persona al día (lo cuenta el servidor).
+const AI_AV = '<span class="avatar ai-av" aria-hidden="true">IA</span>';
+const aiChatKey = () => `desdel-ia-${user && user.uid}`;
+let aiChatCache = null, aiChatBusy = false, aiChatErr = null, aiChatLeft = null;   // aiChatErr: { msg, stop }
+function aiChat() {
+  if (aiChatCache && aiChatCache.uid === (user && user.uid)) return aiChatCache.list;
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(aiChatKey()) || '[]'); } catch (e) { list = []; }
+  aiChatCache = { uid: user && user.uid, list: Array.isArray(list) ? list : [] };
+  return aiChatCache.list;
+}
+function aiChatSave() {
+  const list = aiChat();
+  if (list.length > 60) list.splice(0, list.length - 60);
+  try { localStorage.setItem(aiChatKey(), JSON.stringify(list)); } catch (e) { /* sin espacio: queda solo en memoria */ }
+}
+// Resumen de tus datos para la IA (texto corto, en palabras)
+function aiContext() {
+  const L = [], f1 = n => fmtNum(round1(n)), dm = iso => new Date(iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'long' });
+  const b = db.body || {}, age = b.birthYear ? new Date().getFullYear() - b.birthYear : null;
+  L.push(`Hoy: ${dm(new Date().toISOString())}.`);
+  L.push(`Persona: ${b.sex === 'm' ? 'mujer' : b.sex === 'h' ? 'hombre' : 'sexo no indicado'}${age ? `, ${age} años` : ''}${b.heightCm ? `, ${b.heightCm} cm` : ''}.`);
+  const bw = db.bodyweight || [];
+  if (bw.length) {
+    const last = bw[bw.length - 1], old = bw.find(x => Date.parse(x.date) >= Date.now() - 60 * 864e5) || bw[0];
+    L.push(`Peso corporal: ${f1(last.kg)} kg el ${dm(last.date)}${old !== last ? ` (el ${dm(old.date)}: ${f1(old.kg)} kg)` : ''}.`);
+  }
+  const prog = activeProgram(), week = db.plan && db.plan.days && db.plan.days[0] ? db.plan.days[0].r : null, rIds = new Set();
+  if (week && week.some(Boolean)) {
+    L.push(`Split activo${prog ? ` "${prog.name}"` : ''}: ${week.map((id, d) => { const r = id && db.routines.find(x => x.id === id); if (r) rIds.add(r.id); return r ? `${DAY_SHORT[d]} ${r.name}` : null; }).filter(Boolean).join(', ')}.`);
+  } else L.push('No tiene un split activo.');
+  for (const r of rIds.size ? db.routines.filter(r => rIds.has(r.id)) : db.routines.slice(0, 6)) {
+    L.push(`Rutina ${r.name}: ${r.exercises.map(e => `${e.name}${e.goalSets ? ` ${e.goalSets}x${e.goalReps || '?'}` : ''}${e.goalRir ? ` RIR ${e.goalRir}` : ''}`).join('; ') || '(vacía)'}.`);
+  }
+  if (deloadOn()) L.push('Esta semana tiene activada la semana de descarga.');
+  const ws = db.workouts.filter(w => Date.parse(w.date) >= Date.now() - 42 * 864e5).sort((a, c) => (a.date < c.date ? -1 : 1));
+  L.push(`Entrenos de las últimas 6 semanas: ${ws.length}${ws.length ? ` (el último el ${dm(ws[ws.length - 1].date)}: ${ws[ws.length - 1].routineName || 'entreno libre'})` : ''}.`);
+  if (ws.length) {
+    L.push('Por ejercicio (fecha: series peso×repeticiones; kg salvo que diga otra unidad):');
+    const by = new Map(), val = v => (typeof v === 'number' ? v : num(v));
+    for (const w of ws) for (const e of w.exercises) {
+      const sets = (e.sets || []).map(s => { const wv = val(s.w), r = val(s.r), r2 = val(s.r2);
+        return r == null && r2 == null ? null : `${wv == null ? '?' : fmtNum(wv)}×${r == null ? '-' : fmtNum(r)}${r2 != null ? `/${fmtNum(r2)}` : ''}`; }).filter(Boolean);
+      if (!sets.length) continue;
+      const x = by.get(e.name) || by.set(e.name, { u: [e.bw ? 'lastre' : '', e.unit && e.unit !== 'kg' ? e.unit : ''].filter(Boolean).join(' '), list: [] }).get(e.name);
+      x.list.push(`${dm(w.date)}: ${sets.join(', ')}`);
+    }
+    for (const [n, x] of by) L.push(`- ${n}${x.u ? ` (${x.u})` : ''}: ${x.list.slice(-6).join(' | ')}`);
+  }
+  const nut = todayNutrition();
+  L.push(nut.diet ? `Dieta "${nut.diet.name}": ${fmtKcal(nut.goal.kcal)} kcal, proteína ${Math.round(nut.goal.p)} g, carbohidratos ${Math.round(nut.goal.c)} g y grasas ${Math.round(nut.goal.f)} g al día.`
+    : 'No tiene una dieta armada en la app.');
+  return L.join('\n').slice(0, 15000);
+}
+// Preguntas para partir (una con su ejercicio más entrenado)
+function aiCoachIdeas() {
+  const top = exerciseSessions()[0];
+  return [top ? `¿Por qué no subo en ${top.name.toLowerCase()}?` : '¿Cómo armo mi primera rutina?', '¿Cómo voy este mes?',
+    '¿Qué cambio si me duele el hombro en press?', '¿Cuánta proteína debería comer?'];
+}
+async function aiCoachSend(text) {
+  const list = aiChat();
+  text = String(text || '').trim();
+  if (aiChatBusy) return;
+  if (!text && !(list.length && list[list.length - 1].r === 'u')) return;   // sin texto = reintentar la última pregunta
+  if (!navigator.onLine) return notice('Necesitas internet para hablar con el Entrenador IA.');
+  if (text) list.push({ r: 'u', t: text.slice(0, 1000), at: Date.now() });
+  aiChatBusy = true; aiChatErr = null; aiChatSave();
+  const paint = () => { if (routeParts()[0] === 'ia') { render(); scrollChatBottom(); } };
+  paint();
+  try {
+    const res = await cloud.aiCoach({ messages: list.slice(-16).map(m => ({ role: m.r === 'u' ? 'user' : 'model', text: m.t })), context: aiContext(), hasCoach: !!myCoach });
+    list.push({ r: 'm', t: res.text, at: Date.now() });
+    aiChatLeft = res.left;
+  } catch (e) {
+    const code = String((e && e.code) || '').replace('functions/', '');
+    // Saturada o sin internet se puede reintentar (dura poco); el límite del día no
+    aiChatErr = code === 'resource-exhausted' ? { stop: true, msg: 'Ya usaste tus 15 mensajes de hoy. Mañana puedes seguir conversando.' } : { ...aiErr(e), stop: false };
+  }
+  aiChatBusy = false; aiChatSave();
+  paint();
+}
+function viewAiCoach() {
+  const list = aiChat(), last = list[list.length - 1];
+  let lastDay = '';
+  const msgs = list.map((m, k) => {
+    const day = dayLabel(m.at), sep = day !== lastDay ? `<div class="chat-day">${day}</div>` : '';
+    lastDay = day;
+    return `${sep}<div class="msg ${m.r === 'u' ? 'mine' : 'ai-msg'}"><div class="pre">${esc(m.t)}</div><span class="msg-time">${hhmm(m.at)}</span></div>
+      ${m.r === 'm' && k === list.length - 1 && !aiChatBusy ? '<button class="link small ai-report" data-action="ai-chat-report">Reportar un error</button>' : ''}`;
+  }).join('');
+  return `${header('Entrenador IA', { back: true, sub: 'Responde con tus datos de Desdel', avatar: AI_AV })}
+    <div class="chat-msgs ai-chat">
+      <p class="ai-intro muted small">Soy una inteligencia artificial: para responder uso tus rutinas, tus entrenos de las últimas 6 semanas, tu peso y tu dieta. Puedo equivocarme; si tienes dolor o una lesión, consulta a un profesional.${myCoach ? ' Lo que cambies, coméntalo también con tu coach.' : ''}</p>
+      ${msgs}
+      ${aiChatBusy ? '<div class="msg ai-msg"><div class="pre ai-typing">Escribiendo…</div></div>' : ''}
+      ${aiChatErr ? `<div class="ai-err"><p class="small">${esc(aiChatErr.msg)}</p>${aiChatErr.stop || !(last && last.r === 'u') ? '' : '<button class="btn small-btn" data-action="ai-chat-retry">Reintentar</button>'}</div>` : ''}
+      ${!list.length && !aiChatBusy ? `<div class="ai-chips ai-chat-ideas">${aiCoachIdeas().map(t => `<button type="button" class="chip" data-action="ai-chat-idea" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
+      ${list.length && !aiChatBusy ? `<p class="ai-foot muted small">${aiChatLeft != null ? `Te ${aiChatLeft === 1 ? 'queda' : 'quedan'} ${plural(aiChatLeft, 'mensaje')} hoy · ` : ''}<button class="link small" data-action="ai-chat-clear">Borrar conversación</button></p>` : ''}
+    </div>
+    <form class="chat-bar" data-form="ai-chat" novalidate>
+      <input name="text" placeholder="Pregúntale algo" autocomplete="off" maxlength="1000" enterkeyhint="send" aria-label="Mensaje para el Entrenador IA">
+      <button class="btn primary"${aiChatBusy ? ' disabled' : ''}>Enviar</button>
+    </form>`;
+}
 function viewChat(id) {
   const c = chats.find(x => x.id === id);
   if (!c) {
@@ -7748,6 +7858,7 @@ function render() {
     case 'checkin': html = viewCheckin(); break;
     case 'gymbro': html = viewAddGymbro(); break;
     case 'chat': html = viewChat(arg); break;
+    case 'ia': html = viewAiCoach(); break;
     case 'perfil': html = viewProfile(arg); break;
     case 'privacidad': html = viewPrivacy(); break;
     case 'plan': location.replace(activeProgram() ? `#/miprograma/${activeProgram().id}` : '#/programas'); return;   // antes: pantalla Mi plan
@@ -7803,14 +7914,14 @@ function render() {
     social: 'inicio', gymbro: 'inicio', alumnos: 'inicio', coach: 'inicio', asignar: 'inicio', planes: 'inicio',
     perfil: arg === 'yo' ? 'perfil' : 'inicio', privacidad: 'perfil', cuenta: 'perfil', estadisticas: 'perfil', 'eliminar-cuenta': 'perfil',
   };
-  tab = ['entrenar', 'editar', 'chat'].includes(screen) ? null : NAV[screen] || 'inicio';
+  tab = ['entrenar', 'editar', 'chat', 'ia'].includes(screen) ? null : NAV[screen] || 'inicio';
   $tabs.hidden = !tab;
   $tabs.querySelectorAll('a').forEach(a => { a.classList.toggle('active', a.dataset.tab === tab); a.toggleAttribute('aria-current', a.dataset.tab === tab); });
   if (screen === 'progreso' && !arg && progressQuery) filterProgress();
   if (screen === 'nutricion' && arg === 'alimentos' && foodQuery) filterFoods();   // al volver, mantiene la búsqueda aplicada
   if (screen === 'gymbro') ensureInvite();
   if (screen === 'alumnos' && coachOn()) ensureCoachCode();
-  if (screen === 'chat') scrollChatBottom();
+  if (screen === 'chat' || screen === 'ia') scrollChatBottom();
   paintTimer();
   paintQuiz();
   // Animación de técnica (si la guía abierta tiene una)
@@ -10524,6 +10635,17 @@ Está en tu plan: ${uses.join(' · ')}. Esos días quedarán de descanso.` : '';
       progDays = +el.dataset.n;
       render();
       break;
+    case 'ai-chat-idea': aiCoachSend(el.dataset.t); break;
+    case 'ai-chat-retry': aiCoachSend(''); break;
+    case 'ai-chat-clear':
+      if (await ask('¿Borrar la conversación con el Entrenador IA?', 'Borrar')) { aiChat().length = 0; aiChatErr = null; aiChatSave(); render(); }
+      break;
+    case 'ai-chat-report': {
+      const list = aiChat();
+      cloud.aiCoach({ report: { messages: list.slice(-4).map(m => ({ r: m.r, t: m.t })) } }).catch(() => {});
+      el.outerHTML = '<span class="muted small ai-report">Gracias, lo vamos a revisar</span>';
+      break;
+    }
     case 'ai-idea': {
       const k = el.dataset.kind, ta = $app.querySelector(`[data-bind="ai-frase"][data-kind="${k}"]`);
       aiDraft[k] = el.dataset.t;
@@ -11675,6 +11797,7 @@ $app.addEventListener('submit', async e => {
     case 'password': submitPassword(f); return;
     case 'delete-account': submitDeleteAccount(f); return;
     case 'import-code': importRoutine(f); return;
+    case 'ai-chat': { const t = f.elements.text.value.trim(); if (!t) return; f.elements.text.value = ''; aiCoachSend(t); return; }
     case 'chat-send': sendText(f); return;
     case 'bodyweight': saveBodyweight(f); return;
     case 'goal': saveGoal(f); return;
