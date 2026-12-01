@@ -4132,7 +4132,7 @@ const coachInviteText = code => `Vincúlate conmigo como tu coach en Desdel 💪
 const VIEW_OK = ['', 'chat', 'rutinas', 'rutina', 'programas', 'miprograma', 'listos', 'programa', 'dieta', 'objetivo', 'historial', 'sesion', 'progreso', 'ejercicio', 'peso', 'grasa', 'medidas', 'fotos', 'nutricion', 'sueno', 'agua'];
 const VIEW_EXIT = ['social', 'gymbro', 'perfil', 'privacidad', 'cuenta', 'alumnos', 'coach', 'asignar', 'estadisticas'];
 // Lo que se puede tocar mirando a un atleta, y lo extra en el editor de rutinas
-const VIEW_SAFE = new Set(['back', 'view-exit', 'rm-calc', 'rm-unit', 'conv', 'prog-gym', 'prog-mach', 'routine-new', 'video-open', 'vid-toggle', 'info', 'toggle-sec', 'range', 'toggle-history', 'hist-month', 'hist-day', 'skin-view', 'measure-view',
+const VIEW_SAFE = new Set(['back', 'view-exit', 'view-train', 'rm-calc', 'rm-unit', 'conv', 'prog-gym', 'prog-mach', 'routine-new', 'video-open', 'vid-toggle', 'info', 'toggle-sec', 'range', 'toggle-history', 'hist-month', 'hist-day', 'skin-view', 'measure-view',
   'prog-open', 'prog-close', 'prog-filter', 'prog-retry', 'week-sum', 'week-day', 'guide-view', 'guide-close', 'explore-zone', 'explore-open', 'explore-back', 'explore-close', 'go-ex', 'prev-ex', 'next-ex', 'prog-rid', 'thumb-play']);
 const VIEW_ROUTINE = new Set(['exprog-add', 'exprog-rm', 'exprog-pos', 'exprog-del', 'reps-by', 'toggle-drop', 'toggle-bw', 'toggle-ss', 'toggle-rir', 'toggle-unit', 'move', 'ex-open', 'ex-close', 'del-ex', 'dup-routine', 'del-routine',
   'guide-pick', 'guide-change', 'guide-set', 'guide-pick-close', 'explore-list', 'explore-add', 'explore-add-custom']);
@@ -4145,9 +4145,18 @@ const viewAllowed = action => VIEW_SAFE.has(action) || action === 'student-del'
   || (['nutricion', 'dieta', 'objetivo'].includes(routeParts()[0]) && VIEW_NUTRI.has(action))
   || (routeParts()[0] === '' && (action === 'deload-on' || action === 'deload-off'));
 const viewOnlyMsg = () => `Estás viendo los datos de ${viewing.name}. Puedes ver todo y cambiar sus rutinas, splits y dieta, pero no anotar ni borrar sus registros.`;
-const viewBarHtml = () => `<div class="view-bar"><span class="grow"><span class="muted small">Modo coach</span><strong>${esc(viewing.name)}</strong></span>
+const viewBarHtml = () => `<div class="view-top"><div class="view-bar"><span class="grow"><span class="muted small">Modo coach</span><strong>${esc(viewing.name)}</strong></span>
   ${chats.some(c => c.id === [user.uid, viewing.uid].sort().join('_')) ? `<a class="btn small-btn" href="#/chat/${[user.uid, viewing.uid].sort().join('_')}">Chat</a>` : ''}
-  <button class="btn small-btn" data-action="view-exit">Salir</button></div>`;
+  <button class="btn small-btn" data-action="view-exit">Salir</button></div>
+  ${viewing.own.draft ? `<button class="view-train" data-action="view-train"><span class="grow"><span class="muted small">Tu entreno en curso</span>
+    <strong class="vt-text">${esc(viewTrainText())}</strong></span><span class="btn small-btn">Volver</span></button>` : ''}</div>`;
+// "Pecho espalda · 34:43 · Descanso 1:20": tu entreno mientras ves a un atleta
+function viewTrainText() {
+  const d = viewing && viewing.own.draft;
+  if (!d) return '';
+  const t = d.timer, left = t ? Math.ceil((t.endsAt - Date.now()) / 1000) : 0;
+  return `${d.routineName || 'Entreno'} · ${elapsedClock(d.start)}${t ? (left > 0 ? ` · Descanso ${fmtRest(left)}` : ' · ¡A darle!') : ''}`;
+}
 
 function startCoach(uid) {
   stopMyCoach = cloud.listenCoachLink(uid, link => {
@@ -4474,7 +4483,7 @@ async function loadStudentData(sUid) {
 }
 // Coach: mirar los datos de un atleta (los tuyos quedan guardados aparte)
 async function viewStudent(link, btn) {
-  if (db.draft) return notice('Termina o descarta tu entrenamiento en curso antes de ver a un atleta.');
+  // Con un entreno en curso también se puede: queda en tus datos (viewing.own) y sigue contando; arriba sale "Volver"
   await busy(btn, 'Cargando…', async () => {
     while (syncing) await new Promise(r => setTimeout(r, 100));   // que termine de subir lo tuyo
     let data;
@@ -9427,6 +9436,7 @@ function paintQuiz() {
 // Actualiza solo los textos del cronómetro (sin redibujar la pantalla)
 const DONE_SHOW = 8;   // segundos que se ve "¡A darle!" antes de desaparecer
 function paintTimer() {
+  if (viewing) { const el = $app.querySelector('.vt-text'); if (el) el.textContent = viewTrainText(); return; }
   const d = db.draft;
   if (d && d.timer && Date.now() - d.timer.endsAt > DONE_SHOW * 1000) { setTimer(null); return; }
   const t = routeParts()[0] === 'entrenar' && d && d.timer ? d.timer : null;
@@ -9803,6 +9813,10 @@ $app.addEventListener('click', async e => {
     // Modo coach
     case 'view-exit':
       exitViewing();
+      break;
+    case 'view-train':   // vuelve a tu entreno en curso
+      exitViewing();
+      location.replace('#/entrenar');
       break;
     case 'coach-on':
       setCoachMode(true);

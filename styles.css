@@ -1587,3 +1587,12 @@ body.viewing .free-start { display: none; }
 .tq-nosee { margin: 0; font-size: 13px; padding: 8px 10px; border-radius: 10px; background: var(--surface2); }
 .tq-coach { margin: 0; font-size: 13px; color: var(--accent); text-align: center; }
 .video-modal .tq-btn { margin-top: 0; }
+
+/* Viendo a un atleta con tu entreno en curso: franja para volver (fija junto con la barra del atleta) */
+.view-top { position: sticky; top: 0; z-index: 7; }
+.view-top .view-bar { position: static; }
+.view-train { display: flex; align-items: center; gap: 10px; width: calc(100% + 32px); margin: 0 -16px 12px; padding: 8px 16px; border: 0;
+  border-bottom: 1px solid var(--border); background: linear-gradient(rgba(76,173,52,.14), rgba(76,173,52,.14)), var(--bg); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.view-train .grow { display: grid; gap: 1px; min-width: 0; }
+.view-train strong { font-size: 15px; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view-train .btn { pointer-events: none; }
