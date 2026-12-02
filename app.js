@@ -3370,7 +3370,7 @@ function viewSession(id) {
     ${coachCommentHtml(w)}
     ${asRoutine}
     ${(gs => (gs.length ? `<section class="card pr-card sum-recs"><strong class="rec-title">🔥 ${gs.length === 1 ? 'Récord en 1 ejercicio' : `Récords en ${gs.length} ejercicios`}</strong>
-      ${gs.map(o => `<div class="rec-row"><span><b>${esc(o.name)}</b><small class="muted">${plural(o.n, 'serie récord', 'series récord')}</small></span><span>${prRight(o)}</span></div>`).join('')}
+      ${gs.map(o => `<div class="rec-row"><span><b>${esc(o.name)}</b><small class="muted">${serieTxt(o.sns) || plural(o.n, 'serie récord', 'series récord')}</small></span><span>${prRight(o)}</span></div>`).join('')}
       <span class="muted small">Récord = superar tu mejor 1ª serie (en cualquier rutina), o tu mejor 2ª, 3ª… serie en esta rutina.${prsSent && prsSent.id === w.id ? ' Se lo avisamos a tus gymbros.' : ''}</span></section>` : ''))(prGroups(w))}
     ${viewing ? '' : `<div class="sum-share"><button class="btn primary" data-action="share-story" data-id="${w.id}">Compartir en historia</button><button class="btn" data-action="share-workout" data-id="${w.id}">Enviar a un gymbro</button></div>`}
     ${blocks ? `<p class="legend-line muted small sum-legend"><span class="mark up">${TREND_ICON.up}</span> superaste · <span class="mark eq">${TREND_ICON.eq}</span> igualaste · <span class="mark down">${TREND_ICON.down}</span> bajo tu récord</p>` : ''}
@@ -5913,12 +5913,14 @@ function prevSameRoutine(w) {
 function prGroups(w) {
   const g = new Map();
   for (const pr of newPRs(w)) {
-    const o = g.get(pr.id) || { name: pr.name, n: 0, rm: null, set: null };
-    o.n++; if (pr.rm && !o.rm) o.rm = pr.rm; if (!o.set) o.set = pr.set;
+    const o = g.get(pr.id) || { name: pr.name, n: 0, rm: null, set: null, sns: [] };
+    o.n++; if (pr.sn) o.sns.push(pr.sn); if (pr.rm && !o.rm) o.rm = pr.rm; if (!o.set) o.set = pr.set;
     g.set(pr.id, o);
   }
   return [...g.values()];
 }
+// "Serie 2" o "Series 1, 2 y 4": en qué series fue el récord
+const serieTxt = sns => (!sns.length ? '' : sns.length === 1 ? `Serie ${sns[0]}` : `Series ${sns.slice(0, -1).join(', ')} y ${sns[sns.length - 1]}`);
 const prRight = (o, html = true) => {
   const b = t => (html ? `<b>${t}</b>` : t);
   if (!o.rm) return b(o.set || '');
@@ -5985,12 +5987,13 @@ async function storyBlob(w) {
     x.font = F(800, 44); x.fillStyle = '#f5b335'; x.fillText(`🔥 ${all === 1 ? 'Récord en 1 ejercicio' : `Récords en ${all} ejercicios`}`, 90, y + 50);
     y += 80;
     for (const o of groups) {
-      if (y > 1680) break;
+      if (y > 1640) break;
       x.fillStyle = '#2c3140'; x.fillRect(90, y, 900, 2);
-      x.font = F(700, 38); x.fillStyle = '#5ccb3c'; x.textAlign = 'right'; const r = prRight(o, false); x.fillText(r, 990, y + 56);
+      x.font = F(700, 38); x.fillStyle = '#5ccb3c'; x.textAlign = 'right'; const r = prRight(o, false); x.fillText(r, 990, y + 70);
       const rw = x.measureText(r).width; x.textAlign = 'left';
-      x.font = F(500, 38); x.fillStyle = '#f2f4f8'; x.fillText(fit(o.name, 900 - rw - 30), 90, y + 56);
-      y += 82;
+      x.font = F(500, 38); x.fillStyle = '#f2f4f8'; x.fillText(fit(o.name, 900 - rw - 30), 90, y + 54);
+      x.font = F(500, 30); x.fillStyle = '#8b93a7'; x.fillText(serieTxt(o.sns), 90, y + 94);
+      y += 116;
     }
   }
   x.font = F(500, 34); x.fillStyle = '#8b93a7'; x.textAlign = 'center'; x.fillText(`Anotado en Desdel · @${IG_USER}`, W / 2, 1790);
@@ -6028,7 +6031,7 @@ function newPRs(w) {
       const bw = isBwEx(ex);
       const est = showsE1rm(ex) ? ` → ${bw ? 'lastre máx.' : '1RM'} ≈ ${bw ? '+' : ''}${fmtNum(round1(e1rmEx(ex, s, w.date)))} ${ex.unit}` : '';
       const rm = showsE1rm(ex) ? { v: round1(e1rmEx(ex, s, w.date)), d: round1((cur - prev) / (ex.unit === 'lb' ? 0.45359237 : 1)), unit: ex.unit, bw } : null;
-      prs.push({ id: ex.exerciseId, name: ex.name, rm, set: `${fmtNum(s.w)} ${ex.unit} × ${repsText(s)}`,
+      prs.push({ id: ex.exerciseId, name: ex.name, rm, sn: ex.sets.indexOf(s) + 1, set: `${fmtNum(s.w)} ${ex.unit} × ${repsText(s)}`,
         text: `${ex.name}: ${fmtNum(s.w)} ${ex.unit} × ${isSideSet(s) ? repsText(s) : fmtNum(s.r || 1)}${s.rir != null ? ` · RIR ${fmtNum(s.rir)}` : ''}${bw ? ' + peso corporal' : ''}${est}` });
     }
     const best = bestSets(ex.exerciseId, idx < 0 ? db.workouts.length : idx, ex.unit, ex.extra ? null : w.routineId, gymOf(w), ex.machine || '');
@@ -6037,7 +6040,7 @@ function newPRs(w) {
       if (j <= first || x.w == null || !best[j]) return;
       const c = { w: x.w, r: x.r, ...(isSideSet(x) ? { r2: x.r2 } : {}), rir: x.rir, unit: ex.unit, bw: bwFor(ex, w.date) };
       if (cmpSet(c, best[j]) > 0) {
-        prs.push({ id: ex.exerciseId, name: ex.name, set: `${fmtNum(x.w)} ${ex.unit} × ${repsText(x)}`, text: `${ex.name} · serie ${j + 1}: ${setText(x, ex.unit)}` });
+        prs.push({ id: ex.exerciseId, name: ex.name, sn: j + 1, set: `${fmtNum(x.w)} ${ex.unit} × ${repsText(x)}`, text: `${ex.name} · serie ${j + 1}: ${setText(x, ex.unit)}` });
       }
     });
   }
