@@ -1615,3 +1615,6 @@ body.viewing .free-start { display: none; }
 .push-steps { margin: 8px 0 0; padding-left: 20px; line-height: 1.6; }
 .push-hour-row { display: flex; align-items: center; gap: 10px; padding: 0 0 10px 30px; }
 .push-hour { width: auto; min-width: 96px; }
+
+/* Doble toque en las casillas de las series: sin zoom del navegador */
+input[data-bind] { touch-action: manipulation; }

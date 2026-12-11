@@ -7695,7 +7695,7 @@ function closeTour() { tourOpen = false; setTourSeen(); render(); }
 // Consejo la primera vez que entras a una sección (se cierra con ✕ y no vuelve a salir)
 const TIPS = {
   rutinas: 'Toca una rutina para editarla y Empezar para entrenarla. Si tienes un split activo, la que te toca hoy aparece marcada.',
-  entrenar: 'En gris está el peso de la vez anterior y tu objetivo de repeticiones. Si anotas solo el peso o solo las repeticiones, lo otro se completa con lo de la vez anterior. Una serie en la que no anotas nada no se guarda, como si no la hubieras hecho. Al lado de cada serie, un gráfico chico: sube si superaste tu mejor serie, plano si la igualaste, baja si quedaste bajo.',
+  entrenar: 'En gris está el peso de la vez anterior y tu objetivo de repeticiones. Si anotas solo el peso o solo las repeticiones, lo otro se completa con lo de la vez anterior. Toca 2 veces una casilla vacía para copiar el número en gris. Una serie en la que no anotas nada no se guarda, como si no la hubieras hecho. Al lado de cada serie, un gráfico chico: sube si superaste tu mejor serie, plano si la igualaste, baja si quedaste bajo.',
   programas: 'Los splits listos traen la semana armada según tus días y nivel. El split activo es el que te dice qué rutina te toca cada día.',
   historial: 'Toca un día del calendario para ver lo que entrenaste. Desde cada entreno lo puedes editar o compartir.',
   progreso: 'Toca un ejercicio para ver su gráfico y tus récords.',
@@ -11972,6 +11972,23 @@ $app.addEventListener('keydown', e => {
     return;
   }
   if (e.key === 'Enter' && (bind === 'note' || bind === 'ex-rest' || bind === 'pace-amt' || bind.startsWith('ex-goal-'))) e.target.blur();
+});
+
+// Entrenando: doble toque en una casilla vacía copia el número en gris (lo de la vez pasada)
+let lastTap = null;
+$app.addEventListener('pointerup', e => {
+  const el = e.target;
+  if (!el.matches || !el.matches('input[data-bind]') || ![...SET_BINDS, 'dr2'].includes(el.dataset.bind)) { lastTap = null; return; }
+  const now = Date.now(), prev = lastTap;
+  lastTap = { el, t: now, x: e.clientX, y: e.clientY };
+  if (!prev || prev.el !== el || now - prev.t > 400 || Math.hypot(e.clientX - prev.x, e.clientY - prev.y) > 30) return;
+  lastTap = null;
+  const ph = (el.placeholder || '').trim();
+  if (el.value !== '' || !/^\d+([.,]\d+)?$/.test(ph)) return;
+  el.value = ph;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  try { el.setSelectionRange(ph.length, ph.length); } catch (err) { /* casilla numérica */ }
+  if (navigator.vibrate) navigator.vibrate(12);
 });
 
 $app.addEventListener('submit', async e => {
